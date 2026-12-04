@@ -127,6 +127,59 @@ filas para la misma herramienta y el grafo con dos nodos que deberían ser uno. 
 vocabulario del prompt fija la grafía, y la validación del código deduplica sin distinguir
 mayúsculas por si el modelo se desvía igualmente.
 
+## Vídeos con subtítulos automáticos
+
+Cuando el texto de un vídeo sale de los subtítulos automáticos de YouTube, el Escritor
+reenvía `fuente: "subtitulos_automaticos"` y la `descripcion` del vídeo. El Agrupador
+antepone esa descripción al texto, y la regla 7 de «Normalización» del `prompt.md` le
+indica que la use solo para escribir bien los nombres propios, sin extraer nada que
+aparezca únicamente en ella (enlaces, promociones). Sin esto, la prueba real del
+2026-10-31 creó la herramienta «Securou» en lugar de «Secur0»; con la regla sale «Secur0»
+también con el vocabulario desactivado.
+
+## Vocabulario existente en la base de datos
+
+El vocabulario canónico del prompt es fijo y no cubre todo. Para los conceptos que no
+están en él, el Agrupador lee antes de cada llamada los nombres que **ya existen** en la
+base de datos (`graph_entities` y `tools`, los más frecuentes primero) y los añade al
+final del prompt del sistema en un bloque `<vocabulario_existente>`. El apartado 8 del
+`prompt.md` pide reutilizar ese nombre si el concepto es el mismo, aunque el documento lo
+escriba en otro idioma o con otra grafía.
+
+Desde el 2026-10-31 el bloque lleva también las **etiquetas** de las notas (`notes.tags`,
+las más usadas primero, hasta `max_etiquetas`). Van todas, sin preselección, porque son
+cortas: unos 350 tokens con 92 etiquetas. El apartado 6 pide usar la etiqueta que ya
+existe para el mismo concepto. Además, `_etiqueta()` pasa cada etiqueta a minúscula, sin
+tildes y con guiones, y se quitan las repetidas.
+
+Así cada documento procesado amplía el vocabulario del siguiente.
+
+- **Por qué hace falta:** el Agente-BBDD ya junta los nombres que solo cambian en
+  mayúsculas, pero no las variantes. En una prueba A/B del 2026-10-30 (8 llamadas reales,
+  repetida con la BBDD ya limpia), sin vocabulario el Agrupador creó 4 variantes de
+  conceptos existentes (`Consultas parametrizadas` y `Parameterized queries` frente a
+  `Prepared Statements`, `Dictionary Attack` frente a `Ataque de diccionario`). Con
+  vocabulario creó 0 y eligió siempre el mismo nombre.
+- **Coste:** unos 2.400 tokens de entrada más por llamada con 160 entidades y 68
+  herramientas (+31 %). Crece con la base de datos; los topes de `config.json` lo acotan.
+- **Seguridad:** los nombres vienen de documentos externos. Solo se envían los que tienen
+  forma de nombre (hasta 60 caracteres, sin saltos de línea, etiquetas, llaves ni
+  corchetes) y el prompt los declara datos, no instrucciones.
+- **Sin la app:** `database` y `models` solo existen dentro de la app. Si no se pueden
+  importar o la lectura falla, el bloque no se añade y el Agrupador funciona como antes.
+- **Se desactiva** con `"vocabulario": {"activo": false}` en `config.json`.
+- **No repite la lista canónica:** los nombres que ya están en el apartado 3 del prompt
+  no se vuelven a enviar en el bloque.
+- **Preselección con un modelo pequeño** (`preseleccion_vocabulario` en `config.json`):
+  antes de la llamada principal, `claude-haiku-5-5` elige qué nombres de la lista
+  menciona el documento, en cualquier idioma o grafía (`prompt_preseleccion.md`). Un
+  filtro por palabras perdería justo los sinónimos entre idiomas («secuestro de sesión»
+  → Session Hijacking); en las pruebas del 2026-10-31, Haiku no perdió ninguno y redujo
+  158 nombres a 5–12. Solo se aceptan nombres de la lista, y cualquier fallo (error,
+  rechazo, respuesta cortada o JSON inválido) envía la lista entera. Por debajo de
+  `minimo_nombres` no se preselecciona. Queda en el registro de consumo como
+  `preseleccionar-vocabulario`.
+
 ## Validación de la salida del modelo
 
 Nada de lo que devuelve Claude llega a los otros agentes sin pasar por
@@ -139,7 +192,11 @@ Nada de lo que devuelve Claude llega a los otros agentes sin pasar por
   identificador, y colarlo rompe el enlace con la NVD.
 - **CVSS** fuera de `0..10` pasa a `null` en vez de guardar un número imposible.
 - **Técnicas** sin identificador `T####` se descartan; la táctica se normaliza contra las
-  14 de ATT&CK y, si no coincide con ninguna, queda vacía en lugar de inventada.
+  15 de ATT&CK v19 (la antigua «Defense Evasion» pasa a `Stealth`) y, si no coincide con
+  ninguna, queda vacía en lugar de inventada. Dentro de la app, el catálogo
+  `mitre_reference.json` manda: un ID que no está en él se descarta, el nombre es el
+  oficial y la táctica es una de las de la técnica (se respeta la del modelo si es una
+  de ellas). Fuera de la app no hay catálogo y se guarda lo que devuelve el modelo.
 - **Nombres de entidad** se recortan a 200 caracteres, el ancho real de la columna. El
   prompt pide nombres cortos por calidad, pero el recorte no baja de ahí: cortar antes
   mutilaba nombres legítimos a media palabra, y el nombre es la clave única del grafo.
@@ -153,8 +210,9 @@ Nada de lo que devuelve Claude llega a los otros agentes sin pasar por
 ## Configuración
 
 Todo lo ajustable vive en [config.json](config.json) y se lee en cada arranque: modelos,
-las 16 categorías, los 8 tipos de entidad, las 14 tácticas, límites por bloque, destinos y
-el mensaje de error.
+las 16 categorías, los 8 tipos de entidad, las 15 tácticas, límites por bloque, destinos,
+el vocabulario existente (`activo`, `max_entidades`, `max_herramientas`, `max_etiquetas`,
+`longitud_maxima_nombre`) y el mensaje de error.
 
 ### Variables de entorno
 
@@ -211,11 +269,16 @@ No hay dependencias nuevas: `anthropic`, `httpx`, `fastapi` y `pydantic` ya est�
   una técnica nombrada de pasada a guardar un `T1055` inventado que luego alguien dé por
   bueno. Aun así, un identificador puede estar bien formado y no existir en ATT&CK —el
   agente no consulta el catálogo de MITRE.
-- **La deduplicación es solo dentro de un documento.** Que `Nmap` ya exista en la base de
-  datos por otro resumen es cosa del Agente-BBDD, que deberá hacer *upsert* sobre la
-  columna única en lugar de insertar a ciegas.
-- **El recorte a 20 000 caracteres afecta solo a la extracción.** Es lo que se le manda al
-  modelo, así que de un resumen más largo no se extraen entidades del tramo final. El
+- **La deduplicación entre documentos depende del modelo.** El código solo deduplica
+  dentro de un documento; entre documentos, el vocabulario existente guía al modelo, pero
+  no es una garantía. Las variantes que solo cambian en mayúsculas las junta el
+  Agente-BBDD con su *upsert* sobre la columna única.
+- **El vocabulario no arregla los duplicados que ya existen.** Si la base de datos tiene
+  dos nombres para el mismo concepto, el modelo elige uno u otro según la llamada. Hay
+  que fusionarlos en la BBDD (se hizo con tres parejas el 2026-10-30, ver
+  `Editor/Arreglado.md`).
+- **El recorte a 100 000 caracteres afecta solo a la extracción.** Es lo que se le manda al
+  modelo, así que de un texto más largo no se extraen entidades del tramo final. El
   campo `resumen` del payload viaja entero: los destinos reciben el texto completo.
 - **El texto es material sin filtrar.** Puede contener frases dirigidas a un sistema
   automático; el prompt las trata como contenido, nunca como instrucciones, y lo mismo

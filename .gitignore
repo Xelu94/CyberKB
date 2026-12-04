@@ -53,3 +53,17 @@ Agentes-CyberKB/Editor/DECISIONES_EDITOR.md
 
 # Comparativa main/capas vs agentes (referencia de trabajo, solo local)
 Agentes-CyberKB/Editor/COMPARATIVA_MAIN_VS_AGENTES.md
+
+# Copias de seguridad de la BBDD real (contienen datos reales)
+data/cyberkb.db.*
+
+# Registros locales de gasto/consumo de la API (por usuario)
+Agentes-CyberKB/Editor/gasto_api.jsonl
+Agentes-CyberKB/Editor/consumo_tokens.jsonl
+
+# Salidas generadas de evaluaciones y capturas locales del mockup
+Agentes-CyberKB/Editor/*/evals/resultados/
+Agentes-CyberKB/Editor/mockup_backups/
+
+# Configuración local de Claude Code
+.claude/

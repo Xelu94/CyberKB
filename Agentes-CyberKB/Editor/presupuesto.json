@@ -1,0 +1,32 @@
+{
+  "_nota": "Presupuesto de la API de Claude para los agentes del Editor (Cinefilo, Escritor, Agrupador) y sus evaluaciones. Cuenta todo junto porque el saldo es uno solo. Limites fijados el 2026-10-31 con el gasto de ese dia: ~9,5 $ en un dia de muchas evaluaciones y ~0,15 $ por video en uso real. Se pueden cambiar sin tocar codigo con CYBERKB_PRESUPUESTO_DIARIO y CYBERKB_PRESUPUESTO_MENSUAL; CYBERKB_IA_PAUSADA=1 corta todas las llamadas.",
+
+  "limite_diario_usd": 10,
+  "limite_mensual_usd": 100,
+  "aviso_porcentaje": 80,
+  "_confirmar_evals": "Las evaluaciones estiman su coste antes de lanzarse; desde esta cifra piden confirmacion, y no se lanzan si no caben en el presupuesto.",
+  "confirmar_evals_desde_usd": 0.5,
+
+  "_precios": "Dolares por millon de tokens (platform.claude.com, consultado el 2026-10-31). lectura_cache es el multiplicador sobre la entrada; en Haiku 5.5 es un precio fijo de 0,01 $. escritura_cache: 1,25x (TTL de 5 minutos). recargo_contexto_largo: Haiku 5.5 cobra 5x por encima de 100.000 tokens de entrada.",
+  "precios": {
+    "claude-opus-5-5":   {"entrada": 4,    "salida": 20,   "lectura_cache": 0.05},
+    "claude-opus-5":     {"entrada": 5,    "salida": 25,   "lectura_cache": 0.1},
+    "claude-opus-4-8":   {"entrada": 5,    "salida": 25,   "lectura_cache": 0.1},
+    "claude-sonnet-5-5": {"entrada": 2,    "salida": 10,   "lectura_cache": 0.05},
+    "claude-sonnet-5":   {"entrada": 2,    "salida": 10,   "lectura_cache": 0.1},
+    "claude-haiku-5-5":  {"entrada": 0.10, "salida": 0.50, "lectura_cache_fija": 0.01,
+                          "recargo_contexto_largo": {"desde_tokens": 100000, "multiplicador": 5}},
+    "claude-haiku-4-5":  {"entrada": 1,    "salida": 5,    "lectura_cache": 0.1}
+  },
+  "escritura_cache": 1.25,
+  "_descuento_lote": "La Batch API cobra la mitad de todos los tokens, cache incluida.",
+  "descuento_lote": 0.5,
+
+  "mensajes": {
+    "diario": "Se ha alcanzado el presupuesto diario de la API ({gastado:.2f} $ de {limite:.2f} $). Se reanuda mañana; para subirlo, cambia limite_diario_usd en Agentes-CyberKB/Editor/presupuesto.json.",
+    "mensual": "Se ha alcanzado el presupuesto mensual de la API ({gastado:.2f} $ de {limite:.2f} $). Para subirlo, cambia limite_mensual_usd en Agentes-CyberKB/Editor/presupuesto.json.",
+    "pausa": "Las llamadas a la IA están pausadas (CYBERKB_IA_PAUSADA=1).",
+    "saldo": "Se ha agotado el saldo de la API de Anthropic. Recárgalo en la consola de Anthropic (Plans & Billing) y vuelve a intentarlo.",
+    "limite_cuenta": "La cuenta de Anthropic ha llegado a su límite de gasto. Revísalo en la consola (Billing / Limits)."
+  }
+}

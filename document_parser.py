@@ -2,10 +2,61 @@ import os
 import io
 from pathlib import Path
 
+# Límites de las subidas (S5 de la revisión de seguridad). Un documento normal está muy
+# lejos de ellos: el Escritor no acepta más de 100.000 caracteres de texto.
+MAX_SUBIDA_BYTES = 25 * 1024 * 1024          # tamaño del fichero subido
+MAX_XML_DESCOMPRIMIDO = 50 * 1024 * 1024     # el XML con el texto, ya descomprimido
+MAX_ZIP_DESCOMPRIMIDO = 200 * 1024 * 1024    # un .odt entero, ya descomprimido
+MAX_PAGINAS_PDF = 1000
+
+
+class DocumentoNoValido(ValueError):
+    """La subida pasa de un límite. El mensaje es para el usuario (HTTP 413)."""
+
+
+def guardar_subida(origen, destino: Path, max_bytes: int = MAX_SUBIDA_BYTES) -> None:
+    """Copia el fichero subido a `destino` por trozos y corta en cuanto pasa de
+    `max_bytes`, antes de leerlo o parsearlo. Si corta, borra lo copiado."""
+    copiado = 0
+    with open(destino, "wb") as salida:
+        while trozo := origen.read(1024 * 1024):
+            copiado += len(trozo)
+            if copiado > max_bytes:
+                break
+            salida.write(trozo)
+    if copiado > max_bytes:
+        Path(destino).unlink(missing_ok=True)
+        raise DocumentoNoValido(
+            f"El fichero pesa más de {max_bytes // (1024 * 1024)} MB: divídelo en partes más pequeñas."
+        )
+
+
+def _comprobar_zip(path: str, ext: str) -> None:
+    """Un .docx o un .odt es un ZIP: uno pequeño puede descomprimirse en gigas (zip
+    bomb) y agotar la memoria al leerlo. Se miran los tamaños declarados, que zipfile
+    respeta al descomprimir (no entrega más bytes de los declarados)."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            miembros = {i.filename: i.file_size for i in z.infolist()}
+    except zipfile.BadZipFile:
+        return  # no es un ZIP válido: el parser dará su error de siempre
+    principal = "word/document.xml" if ext == ".docx" else "content.xml"
+    if miembros.get(principal, 0) > MAX_XML_DESCOMPRIMIDO or (
+        ext == ".odt" and sum(miembros.values()) > MAX_ZIP_DESCOMPRIMIDO
+    ):
+        raise DocumentoNoValido(
+            "El documento se descomprime en un tamaño desproporcionado: no parece un documento normal."
+        )
+
 
 def parse_file(file_path: str, filename: str) -> str:
-    """Extract text from PDF, ODT, DOCX, HTML or plain-text files."""
+    """Extract text from PDF, ODT, DOCX, HTML or plain-text files.
+
+    Lanza DocumentoNoValido si el fichero pasa de los límites de arriba."""
     ext = Path(filename).suffix.lower()
+    if ext in (".docx", ".odt"):
+        _comprobar_zip(file_path, ext)
     if ext == ".pdf":
         return _parse_pdf(file_path)
     elif ext == ".odt":
@@ -25,11 +76,17 @@ def _parse_pdf(path: str) -> str:
         import pdfplumber
         text_parts = []
         with pdfplumber.open(path) as pdf:
+            if len(pdf.pages) > MAX_PAGINAS_PDF:
+                raise DocumentoNoValido(
+                    f"El PDF tiene más de {MAX_PAGINAS_PDF} páginas: divídelo en partes más pequeñas."
+                )
             for page in pdf.pages:
                 t = page.extract_text()
                 if t:
                     text_parts.append(t)
         return "\n\n".join(text_parts)
+    except DocumentoNoValido:
+        raise
     except ImportError:
         return "[Error: pdfplumber not installed. Run: pip install pdfplumber]"
     except Exception as e:

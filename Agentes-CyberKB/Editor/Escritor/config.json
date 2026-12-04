@@ -8,13 +8,15 @@
 
   "limites": {
     "min_caracteres_entrada": 4000,
+    "max_caracteres_entrada": 100000,
     "extensiones": [".pdf", ".odt", ".docx", ".html", ".htm", ".txt", ".md", ".log"],
     "timeout_agrupador_segundos": 120
   },
 
   "mensajes": {
     "vacio": "Añade un texto con algo escrito al menos...",
-    "min_caracteres": "El resumen no llega al minimo de caracteres requeridos para iniciar el resumen.",
+    "max_caracteres": "El documento supera los 100.000 caracteres. Divídelo en partes más pequeñas y súbelas por separado.",
+    "min_caracteres":"El texto no llega al mínimo de caracteres requerido para iniciar el resumen.",
     "error": "Ha pasado algo, vuelve a intentarlo."
   }
 }

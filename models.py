@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, Boolean, Float, DateTime, ForeignKey, Table, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Text, Boolean, Float, DateTime, ForeignKey, Index, Table, UniqueConstraint
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from database import Base
@@ -152,3 +152,18 @@ class AuditProgress(Base):
     done = Column(Boolean, default=False)
     notes = Column(Text, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ── Índices ────────────────────────────────────────────────────────────────────
+# Agente-BBDD, «Ya procesado» y las cargas de las relaciones de una nota filtran por
+# estas columnas; sin índice SQLite recorre la tabla entera (SCAN). Las columnas UNIQUE
+# (tools.name, cves.cve_id, graph_entities.name, entity_note_map y entity_relations por
+# su primera columna) ya tienen el suyo. init_db() los crea en las bases ya existentes.
+Index("ix_notes_source_file", Note.source_file)
+Index("ix_commands_note_id", Command.note_id)
+Index("ix_cves_note_id", CVE.note_id)
+Index("ix_mitre_techniques_note_id", MitreTechnique.note_id)
+Index("ix_tool_notes_note_id", tool_note.c.note_id)
+Index("ix_tool_notes_tool_id", tool_note.c.tool_id)
+Index("ix_entity_note_map_note_id", entity_note_map.c.note_id)
+Index("ix_entity_relations_entity_b_id", EntityRelation.entity_b_id)

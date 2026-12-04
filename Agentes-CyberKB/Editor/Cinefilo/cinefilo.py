@@ -24,6 +24,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import unicodedata
 import uuid
@@ -34,10 +35,17 @@ from urllib.parse import urlsplit
 
 import anthropic
 import httpx
-import yt_dlp
 from fastapi import APIRouter, HTTPException
-from openai import OpenAI
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+# yt_dlp y openai se importan dentro de las funciones que los usan: juntos suman
+# ~510 ms del arranque de la app (~18 %) y solo hacen falta al procesar un video
+# (perfil del 2026-11-02, regla de imports perezosos del Perfilador).
+
+# Coste y presupuesto, comun a los agentes del Editor: vive en la carpeta de arriba.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import presupuesto  # noqa: E402
+import procesados  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 CFG = json.loads((BASE_DIR / "config.json").read_text(encoding="utf-8"))
@@ -64,6 +72,8 @@ router = APIRouter(prefix="/api/cinefilo", tags=["cinefilo"])
 class PeticionVideo(BaseModel):
     url: str
     titulo: str | None = None
+    # «Procesar de nuevo» desde el aviso de video ya procesado (mockup, artboard 5a).
+    reprocesar: bool = False
 
 
 ESQUEMA_CLASIFICACION = {
@@ -135,6 +145,8 @@ def _validar_url(url: str) -> None:
 
 def _inspeccionar(url: str) -> dict:
     """Lee los metadatos del video sin descargarlo."""
+    import yt_dlp
+
     opciones = {
         "quiet": True,
         "no_warnings": True,
@@ -159,14 +171,23 @@ def _inspeccionar(url: str) -> dict:
     return info
 
 
-def _url_subtitulos(info: dict) -> str | None:
-    """Localiza la pista de subtitulos oficiales. Ignora los generados automaticamente."""
-    if not SUBTITULOS["usar_oficiales"]:
+def _url_subtitulos(info: dict, automaticos: bool = False) -> str | None:
+    """Localiza la pista de subtitulos oficiales o, con automaticos=True, la que YouTube
+    genera por reconocimiento de voz en el idioma original del video."""
+    if automaticos:
+        # YouTube ofrece ~150 pistas automaticas, casi todas traducciones automaticas de
+        # la original (verificado el 2026-10-31). Solo vale la original, marcada "-orig".
+        pistas = {
+            etiqueta: formatos
+            for etiqueta, formatos in (info.get("automatic_captions") or {}).items()
+            if etiqueta.lower().endswith("-orig")
+        }
+    elif SUBTITULOS["usar_oficiales"]:
+        pistas = info.get("subtitles") or {}
+        if SUBTITULOS["usar_automaticos"]:
+            pistas = {**(info.get("automatic_captions") or {}), **pistas}
+    else:
         return None
-
-    pistas = info.get("subtitles") or {}
-    if SUBTITULOS["usar_automaticos"]:
-        pistas = {**(info.get("automatic_captions") or {}), **pistas}
 
     for idioma in SUBTITULOS["idiomas"]:
         for etiqueta, formatos in pistas.items():
@@ -211,6 +232,8 @@ def _vtt_a_texto(vtt: str) -> str:
 
 def _descargar_audio(url: str, destino: Path) -> Path:
     """Descarga la mejor pista de audio disponible."""
+    import yt_dlp
+
     opciones = {
         "format": "bestaudio/best",
         "outtmpl": str(destino / "audio.%(ext)s"),
@@ -279,6 +302,8 @@ def _transcribir(partes: list[Path]) -> str:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         raise _error_sin_subtitulos()
+    from openai import OpenAI
+
     cliente = OpenAI(api_key=api_key, timeout=LIMITES["timeout_transcripcion_segundos"])
 
     trozos: list[str] = []
@@ -317,36 +342,69 @@ def _muestra(texto: str, limite: int = 12000) -> str:
     )
 
 
-def _clasificar(contenido: str, modo: str) -> dict:
-    api_key = os.getenv("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise _error_generico()
+CONSUMO_LOG = Path(os.getenv("CONSUMO_LOG") or BASE_DIR.parent / "consumo_tokens.jsonl")
 
+
+def _prompt_sistema() -> str:
+    """El prompt.md sin la nota para quien lo edita: lo que hay hasta la primera linea
+    `---` no se envia al modelo (revision del 2026-10-31)."""
+    texto = (BASE_DIR / "prompt.md").read_text(encoding="utf-8")
+    partes = re.split(r"(?m)^---\s*$", texto, maxsplit=1)
+    return partes[1].lstrip() if len(partes) == 2 else texto
+
+
+def _registrar_consumo(respuesta, operacion: str) -> None:
+    """Apunta tokens y coste de la llamada (ver presupuesto.py). Nunca rompe la peticion."""
+    presupuesto.registrar("cinefilo", operacion, respuesta, CONSUMO_LOG)
+
+
+def _llamar_clasificador(api_key: str, modelo: str, contenido: str, modo: str, reintento: bool):
     formato = {"type": "json_schema", "schema": ESQUEMA_CLASIFICACION}
     argumentos = dict(
-        model=CLASIFICADOR["modelo"],
+        model=modelo,
         max_tokens=CLASIFICADOR["max_tokens"],
-        system=(BASE_DIR / "prompt.md").read_text(encoding="utf-8"),
+        system=_prompt_sistema(),
         messages=[{"role": "user", "content": f"MODO: {modo}\n\n{contenido}"}],
     )
-    # Haiku no soporta thinking adaptativo ni el parametro effort (verificado
-    # contra la API real, 2026-09-28) -- solo se anaden si el modelo los admite.
-    if "haiku" not in CLASIFICADOR["modelo"]:
+    # Haiku 4.5 no soporta thinking adaptativo ni el parametro effort (verificado
+    # contra la API real, 2026-09-28). Haiku 5.5 si, y sin effort razona a "medium"
+    # por defecto: se manda siempre salvo en la familia 4.
+    if not modelo.startswith("claude-haiku-4"):
         argumentos["thinking"] = {"type": "adaptive"}
         argumentos["output_config"] = {"effort": CLASIFICADOR["effort"], "format": formato}
     else:
         argumentos["output_config"] = {"format": formato}
     # No todos los modelos tienen un modelo de respaldo valido (Haiku y Sonnet
     # no tienen ninguno en esta cuenta, verificado via GET /v1/models/<id> con
-    # el beta de fallback) -- el parametro solo se manda si hay uno configurado.
-    if CLASIFICADOR.get("modelo_respaldo"):
+    # el beta de fallback) -- el parametro solo se manda si hay uno configurado, y
+    # nunca en el reintento: el respaldo es valido para el modelo principal, no para otro.
+    if CLASIFICADOR.get("modelo_respaldo") and not reintento:
         argumentos["betas"] = ["server-side-fallback-2026-06-01"]
         argumentos["fallbacks"] = [{"model": CLASIFICADOR["modelo_respaldo"]}]
 
     try:
         respuesta = anthropic.Anthropic(api_key=api_key).beta.messages.create(**argumentos)
-    except Exception:
+    except Exception as e:
+        if presupuesto.error_de_cuenta(e):
+            raise  # saldo o limite de la cuenta: _procesar lo traduce para el usuario
         raise _error_generico()
+    _registrar_consumo(respuesta, f"clasificar-{modo}" + ("-reintento" if reintento else ""))
+    return respuesta
+
+
+def _clasificar(contenido: str, modo: str) -> dict:
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise _error_generico()
+
+    presupuesto.comprobar()
+    respuesta = _llamar_clasificador(api_key, CLASIFICADOR["modelo"], contenido, modo, reintento=False)
+    # Haiku 5.5 tiene un filtro de ciberseguridad propio y no admite respaldo en el
+    # servidor: una charla legitima de red team o de exploits podria rechazarse y dar el
+    # error generico siempre. Se repite una vez con un modelo sin ese filtro.
+    if respuesta.stop_reason == "refusal" and CLASIFICADOR.get("modelo_si_rechaza"):
+        presupuesto.comprobar()
+        respuesta = _llamar_clasificador(api_key, CLASIFICADOR["modelo_si_rechaza"], contenido, modo, reintento=True)
 
     if respuesta.stop_reason == "refusal":
         raise _error_generico()
@@ -361,12 +419,20 @@ def _clasificar(contenido: str, modo: str) -> dict:
 
 def _descarte_por_metadatos(info: dict) -> None:
     """Corta antes de gastar una transcripcion, pero solo ante un 'no' rotundo."""
+    duracion = int(info.get("duration") or 0)
+    capitulos = [c["title"] for c in info.get("chapters") or [] if c.get("title")]
     ficha = "\n".join(
         filter(None, [
             f"Titulo: {info.get('title', '')}",
             f"Canal: {info.get('uploader', '')}",
             f"Etiquetas: {', '.join(info.get('tags') or [])}",
             f"Descripcion: {(info.get('description') or '')[:2000]}",
+            # Solo si el video los trae. Con ellos el clasificador reconoce los titulos
+            # vagos de seguridad y descarta lo ajeno con margen sobre el umbral (prueba
+            # A/B del 2026-10-30: certeza media en ajenos 0.83 -> 0.93).
+            f"Categoria: {', '.join(info['categories'])}" if info.get("categories") else "",
+            f"Duracion: {duracion // 60} min {duracion % 60} s" if duracion else "",
+            f"Capitulos: {' · '.join(capitulos)}" if capitulos else "",
         ])
     )
     veredicto = _clasificar(ficha, "metadatos")
@@ -378,11 +444,17 @@ def _descarte_por_metadatos(info: dict) -> None:
 # ----------------------------------------------------------------------- escritor
 
 
-def _enviar_a_escritor(payload: dict) -> dict | None:
+def _enviar_a_escritor(payload: dict, descripcion: str | None = None,
+                       dudoso: bool = False, nota: dict | None = None) -> dict | None:
     """Devuelve la respuesta del Escritor (lleva `pdf_url`, el resumen de esta
-    vuelta que la app ofrece para descargar), o None si no llego."""
+    vuelta que la app ofrece para descargar), o None si no llego.
+
+    `dudoso`: el clasificador dijo que no, pero sin certeza para descartar. Si el
+    Escritor tambien lo rechaza (422), el usuario ve el mensaje de "no es
+    ciberseguridad", no un aviso de entrega fallida."""
     if not ESCRITOR_URL:
         return None
+    automaticos = payload["fuente_texto"] == "subtitulos_automaticos"
     try:
         respuesta = httpx.post(
             ESCRITOR_URL,
@@ -390,9 +462,17 @@ def _enviar_a_escritor(payload: dict) -> dict | None:
                 "texto": payload["texto"],
                 "titulo": payload["titulo"],
                 "origen_id": payload["id"],
+                "fuente": payload["fuente_texto"],
+                # Con subtitulos automaticos, la descripcion que escribio el autor es la
+                # referencia fiable para los nombres propios que la voz reconoce mal.
+                "descripcion": (descripcion or "")[:2000] if automaticos else None,
+                # Al reprocesar, la nota que ya existe: se actualiza en vez de duplicarla.
+                "nota": nota,
             },
             timeout=CFG["escritor"]["timeout_segundos"],
         )
+        if dudoso and respuesta.status_code == 422:
+            raise _error_tema()
         respuesta.raise_for_status()
         return respuesta.json()
     except (httpx.HTTPError, ValueError):
@@ -412,6 +492,17 @@ def _extraer_texto(url: str, info: dict, trabajo: Path) -> tuple[str, str]:
         if texto and _visibles(texto) >= LIMITES["caracteres_minimos"]:
             return texto, "subtitulos"
 
+    # Sin oficiales, los automaticos de YouTube: gratis y suficientes para resumir en la
+    # prueba del 2026-10-31. Van antes que la transcripcion de pago. Su punto debil son
+    # los nombres propios raros; el Escritor recibe aviso de la fuente (ver
+    # _enviar_a_escritor).
+    if SUBTITULOS.get("automaticos_como_respaldo"):
+        pista = _url_subtitulos(info, automaticos=True)
+        if pista:
+            texto = _descargar_subtitulos(pista)
+            if texto and _visibles(texto) >= LIMITES["caracteres_minimos"]:
+                return texto, "subtitulos_automaticos"
+
     # Sin subtitulos oficiales usables: la unica via es transcribir el audio con
     # Whisper (OpenAI). Si no hay key, cortamos aqui con un mensaje claro en vez de
     # descargar el audio y el ffmpeg en balde para acabar fallando igual.
@@ -428,25 +519,35 @@ except Exception:
     progreso = None
 
 
-def _procesar(url: str, titulo: str | None) -> dict:
+def _procesar(url: str, titulo: str | None, reprocesar: bool = False) -> dict:
     """Red de seguridad: lo que falle de forma imprevista sale como error del
     agente, no como excepcion sin tratar. El Escritor y el Agrupador envuelven
     igual su proceso; sin esto, un JSON del modelo al que le falte una clave
     llega a la app como error interno en vez de como el mensaje de siempre.
     """
     try:
-        return _ejecutar(url, titulo)
+        return _ejecutar(url, titulo, reprocesar)
     except HTTPException:
         raise
-    except Exception:
+    except Exception as e:
+        # Saldo o presupuesto agotados: el usuario ve el motivo, no el error generico.
+        if corte := presupuesto.error_de_cuenta(e):
+            raise HTTPException(429, str(corte))
         raise _error_generico()
 
 
-def _ejecutar(url: str, titulo: str | None) -> dict:
+def _ejecutar(url: str, titulo: str | None, reprocesar: bool = False) -> dict:
     if progreso:
         progreso.set_paso("cinefilo")
     _validar_url(url)
     info = _inspeccionar(url)
+    # Antes de cualquier llamada a un modelo: un video que ya esta en la BBDD no se
+    # vuelve a pagar (procesados.py). El Escritor guarda la nota con el titulo del
+    # video como origen, que es lo que se busca aqui.
+    existente = procesados.nota_de_video(titulo or info.get("title") or url)
+    if existente and not reprocesar:
+        return {"ya_procesado": existente, "escritor_entregado": False,
+                "titulo": titulo or info.get("title") or url}
     _descarte_por_metadatos(info)
 
     trabajo = Path(tempfile.mkdtemp(prefix="cinefilo_"))
@@ -454,14 +555,31 @@ def _ejecutar(url: str, titulo: str | None) -> dict:
         texto, fuente = _extraer_texto(url, info, trabajo)
     finally:
         rmtree(trabajo, ignore_errors=True)
+    if progreso:
+        progreso.comprobar()  # cancelado durante la descarga o la transcripción
 
     # Sin espacios: un video mudo puede dejar una transcripcion de puros blancos.
     if _visibles(texto) < LIMITES["caracteres_minimos"]:
         raise _error_tema()
 
-    veredicto = _clasificar(_muestra(texto), "texto")
+    # Texto entero hasta un tope alto: con la muestra de 12.000 caracteres se leia ~20 %
+    # de un video de una hora, y uno mixto con la seguridad en medio se descartaba sin
+    # leerla. Con Haiku 5.5, 200.000 caracteres cuestan ~$0,005 (revision 2026-10-31).
+    contenido = _muestra(texto, LIMITES["caracteres_clasificacion"])
+    if fuente == "subtitulos_automaticos":
+        # Sin puntuacion parecen una "transcripcion rota", y el prompt pide certeza
+        # baja ante eso: el clasificador tiene que saber de donde viene el texto.
+        contenido = "FUENTE: subtítulos automáticos de YouTube\n\n" + contenido
+    veredicto = _clasificar(contenido, "texto")
+    if progreso:
+        progreso.comprobar()  # cancelado mientras clasificaba: se descarta el veredicto
+    dudoso = False
     if not veredicto["es_ciberseguridad"]:
-        raise _error_tema()
+        # Igual que con los metadatos, solo un "no" rotundo descarta. Ante la duda
+        # decide el Escritor, que vuelve a juzgar si el texto es de ciberseguridad.
+        if veredicto["certeza"] >= CLASIFICADOR["certeza_minima_para_descartar"]:
+            raise _error_tema()
+        dudoso = True
 
     video_id = uuid.uuid4().hex
     payload = {
@@ -486,8 +604,10 @@ def _ejecutar(url: str, titulo: str | None) -> dict:
         )
     except OSError:
         raise _error_generico()
+    if progreso:
+        progreso.registrar_fichero(SALIDA_DIR / f"{video_id}.json")  # se borra si se cancela
 
-    escritor = _enviar_a_escritor(payload)
+    escritor = _enviar_a_escritor(payload, info.get("description"), dudoso, existente)
     resultado = {
         **payload,
         "escritor_entregado": escritor is not None,
@@ -498,6 +618,11 @@ def _ejecutar(url: str, titulo: str | None) -> dict:
         # ultimo eslabon) no sincronizo, el frontend muestra "aviso" en vez de "hecho".
         resultado["obsi_entregado"] = escritor.get("obsi_entregado", False)
         resultado["obsi_ids"] = escritor.get("obsi_ids")
+        # Si el Agrupador no guardo (p. ej. el modelo rechazo el contenido), el
+        # frontend lo muestra como fallo de ese paso y no como aviso de Obsidian.
+        resultado["agrupador_entregado"] = escritor.get("agrupador_entregado", False)
+        if escritor.get("agrupador_rechazo"):
+            resultado["agrupador_rechazo"] = escritor["agrupador_rechazo"]
     return resultado
 
 
@@ -512,10 +637,23 @@ def transcribir(peticion: PeticionVideo):
     `async def` sin awaits, bloquea el loop entero y esa llamada nunca se
     atiende hasta agotar el timeout (verificado con un video real, 2026-09-28).
     """
-    if progreso:
-        progreso.iniciar()
+    if not progreso:
+        return _procesar(peticion.url, peticion.titulo, peticion.reprocesar)
     try:
-        return _procesar(peticion.url, peticion.titulo)
+        progreso.iniciar()
+    except progreso.Ocupado:
+        raise HTTPException(409, progreso.MSG_OCUPADO)
+    cancelado = False
+    try:
+        resultado = _procesar(peticion.url, peticion.titulo, peticion.reprocesar)
+    except Exception:
+        # Al cancelar, el agente corta con un error: no es un fallo, es lo pedido.
+        if not progreso.cancelado():
+            raise
     finally:
-        if progreso:
-            progreso.terminar()
+        cancelado = progreso.terminar()  # si se canceló, deshace todo lo hecho
+    if cancelado:
+        # 409 con `cancelado: true`, igual que /api/upload y /api/analyze.
+        return JSONResponse(status_code=409,
+                            content={"detail": progreso.MSG_CANCELADO, "cancelado": True})
+    return resultado

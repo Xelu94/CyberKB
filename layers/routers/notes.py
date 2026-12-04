@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from database import get_db
-from models import Note, Command, CVE, MitreTechnique
+from models import Note, Command, CVE, MitreTechnique, GraphEntity, EntityRelation, entity_note_map
 import json
 from pathlib import Path
 from datetime import datetime
@@ -53,11 +53,16 @@ def download_note_pdf(note_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Note not found")
     texto = (n.summary or n.content or "").strip() or "(sin contenido)"
     fecha = (n.updated_at or n.created_at or datetime.utcnow()).isoformat(timespec="seconds")
+    import shutil
     import tempfile
-    ruta = Path(tempfile.mkdtemp()) / f"nota_{n.id}.pdf"
+    from starlette.background import BackgroundTask
+    carpeta = Path(tempfile.mkdtemp())
+    ruta = carpeta / f"nota_{n.id}.pdf"
     _escritor_pdf(ruta, n.title, texto, n.source_file or "app", fecha)
     nombre = "".join(ch if ch not in '\\/:*?"<>|' else " " for ch in n.title).strip()[:80] or f"nota_{n.id}"
-    return FileResponse(str(ruta), media_type="application/pdf", filename=f"{nombre}.pdf")
+    # La carpeta temporal se borra en cuanto se ha enviado el fichero.
+    return FileResponse(str(ruta), media_type="application/pdf", filename=f"{nombre}.pdf",
+                        background=BackgroundTask(shutil.rmtree, carpeta, ignore_errors=True))
 
 
 @router.post("/api/notes", status_code=201)
@@ -111,8 +116,35 @@ def delete_all_notes(db: Session = Depends(get_db)):
 
 @router.delete("/api/notes/{note_id}", status_code=204)
 def delete_note(note_id: int, db: Session = Depends(get_db)):
+    from sqlalchemy import select, delete, or_
     n = db.query(Note).filter(Note.id == note_id).first()
     if not n:
         raise HTTPException(404, "Note not found")
+
+    # Note no tiene relación con entity_note_map, así que el ORM no limpia el grafo.
+    # Sin esto quedan nodos huérfanos y, si SQLite reutiliza el id, la nota nueva
+    # heredaría las entidades de la borrada.
+    entidades = [r.entity_id for r in db.execute(
+        select(entity_note_map.c.entity_id).where(entity_note_map.c.note_id == note_id)
+    )]
+    db.execute(delete(entity_note_map).where(entity_note_map.c.note_id == note_id))
+    if entidades:
+        compartidas = {r.entity_id for r in db.execute(
+            select(entity_note_map.c.entity_id).where(entity_note_map.c.entity_id.in_(entidades))
+        )}
+        huerfanas = [e for e in entidades if e not in compartidas]
+        if huerfanas:
+            # Fila a fila, no query.delete(): un borrado masivo hace que Obsi
+            # recorra el vault entero tras el commit (after_bulk_delete).
+            for r in db.query(EntityRelation).filter(or_(
+                EntityRelation.entity_a_id.in_(huerfanas),
+                EntityRelation.entity_b_id.in_(huerfanas),
+            )):
+                db.delete(r)
+            for e in db.query(GraphEntity).filter(GraphEntity.id.in_(huerfanas)):
+                db.delete(e)
+        for e in db.query(GraphEntity).filter(GraphEntity.id.in_(compartidas)):
+            e.frequency = max((e.frequency or 1) - 1, 1)
+
     db.delete(n)
     db.commit()

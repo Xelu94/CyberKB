@@ -1,10 +1,9 @@
 # Agente Obsi
 
-> **Estado (2026-09-28): construido, sin enganchar a `main.py`.** `obsi.py` y
-> `vault_lib.py` ya existen y están probados contra la BBDD real. Falta que alguien
-> decida registrar su router en `main.py` (no se hace solo, por norma del repo). El
-> detalle de cómo se llegó a cada decisión está en
-> [DECISIONES_OBSI.md](DECISIONES_OBSI.md).
+> **Estado: construido y enganchado a la app desde el 2026-09-28.** `obsi.py` y
+> `vault_lib.py` están en uso: su router se registra junto a los otros cuatro
+> agentes y Agente-BBDD lo llama tras cada guardado. El detalle de cómo se llegó a
+> cada decisión está en [DECISIONES_OBSI.md](DECISIONES_OBSI.md).
 
 Mantiene el vault de Obsidian de la app sincronizado con lo que hay en la BBDD SQLite,
 sin que nadie tenga que ejecutar nada a mano. Es el último eslabón de la cadena de
@@ -106,6 +105,4 @@ Todo lo ajustable vive en [config.json](config.json).
 
 - [DECISIONES_OBSI.md](DECISIONES_OBSI.md) — todas las decisiones de diseño, con el
   porqué de cada una.
-- [investigacion-conexion.md](investigacion-conexion.md) — investigación original de
-  cómo escribir en el vault (Opción A vs B) y el rediseño del pipeline.
 - `Editor/Agente-BBDD/README.md` — quien llama a este agente.

@@ -54,7 +54,10 @@ def audit_summary(db: Session = Depends(get_db)):
 async def generate_report(req: ReportRequest):
     if not req.items:
         raise HTTPException(400, "No items provided")
-    result = ai.generate_audit_report(
+    import asyncio
+    # En un hilo: la llamada a Claude es síncrona y congelaría el servidor entero.
+    result = await asyncio.to_thread(
+        ai.generate_audit_report,
         audit_type=req.audit_name,
         items=[i.model_dump() for i in req.items],
         progress=req.progress,

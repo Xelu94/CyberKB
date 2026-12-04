@@ -18,11 +18,18 @@ de entrada, y esa puerta es lo que identifica el origen.
 | Endpoint | Origen | Cuerpo |
 |---|---|---|
 | `POST /api/escritor/resumen` | `app` | `multipart/form-data`: `file` (`.pdf .odt .txt .md .log`), `titulo` opcional |
-| `POST /api/escritor/resumen-agente` | `cinefilo` | `application/json`: `{ "texto": "...", "titulo": "...", "origen_id": "..." }` |
+| `POST /api/escritor/resumen-agente` | `cinefilo` | `application/json`: `{ "texto": "...", "titulo": "...", "origen_id": "...", "fuente": "...", "descripcion": "..." }` (`fuente` y `descripcion` opcionales) |
 
 No hay cabeceras ni campos que declaren el origen: el endpoint por el que llega la
 petición **es** el origen. Un emisor no puede falsear de dónde viene ni olvidarse de
 indicarlo.
+
+`fuente` dice de dónde sacó el Cinéfilo el texto (`subtitulos`,
+`subtitulos_automaticos` o `transcripcion`). Con `subtitulos_automaticos`,
+`_contexto_automaticos()` antepone al texto una cabecera con la fuente, el título y la
+`descripcion` del vídeo, y el apartado 4 del `prompt.md` indica cómo usarla: solo para
+escribir bien los nombres propios, sin resumir la descripción. La cabecera solo llega al
+modelo: la nota, el PDF y el texto que recibe el Agrupador son los subtítulos tal cual.
 
 La ruta de la app reutiliza `document_parser.parse_file()`, el mismo parser que ya usa
 `POST /api/upload`, de modo que los PDF y ODT se extraen igual que en el resto de CyberKB.
@@ -89,6 +96,10 @@ La respuesta HTTP devuelve ese mismo JSON más `pdf_url` y `agrupador_entregado`
 2. **Cualquier error durante la creación del resumen** responde `500` con
    `Ha pasado algo, vuelve a intentarlo.` La app muestra ese mensaje tal cual.
 3. **El origen se deduce del endpoint**, nunca de datos que envíe el llamante.
+4. **El resumen no pasa de la mitad del original.** La petición lleva
+   `EXTENSIÓN DEL ORIGINAL: N palabras` y el prompt fija el límite en N/2. Si el
+   documento es corto (N/2 < 400) y el resumen se pasa, una segunda llamada lo recorta
+   (`recortar` en el registro de consumo). Si el recorte falla, vale el primer resumen.
 
 Que el Agrupador esté caído no se considera un error del resumen: el PDF ya existe y es
 descargable, así que la respuesta llega con `agrupador_entregado: false` en lugar de
@@ -160,9 +171,11 @@ pip install -r requirements.txt
 
 - Solo texto: no analiza imágenes, binarios ni audio. Un PDF escaneado sin capa de texto
   entrega cadena vacía y cae en la regla de los 4000 caracteres.
-- Espera español o inglés; no traduce.
-- El resumen no se persiste en la base de datos de CyberKB. Si debe aparecer como `Note`
-  junto al resto del conocimiento, esa parte la hace el Agrupador.
+- Espera español o inglés. El resumen sale siempre en español, aunque el original esté
+  en inglés; los términos técnicos e identificadores se conservan tal cual. Cuando la web
+  tenga idiomas globales habrá que revisar esta regla del `prompt.md`.
+- El Escritor no escribe en la base de datos de CyberKB. El resumen llega a ella como
+  `Note` más adelante en la cadena: el Agrupador lo clasifica y el Agente-BBDD lo guarda.
 - Si el modelo declina resumir el documento —posible con corpus de malware— hay un
   reintento automático en el modelo de respaldo antes de devolver el error genérico.
 

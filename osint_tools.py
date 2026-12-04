@@ -22,23 +22,105 @@ _HEADERS = {"User-Agent": "CyberKB-OSINT/3.0"}
 #  DOMINIO
 # ══════════════════════════════════════════════════════════
 
-async def whois_lookup(domain: str) -> dict:
+def _fecha_whois(valor) -> str:
+    """Normaliza una fecha de WHOIS a AAAA-MM-DD. python-whois a veces devuelve una
+    lista de datetimes (varios registros); nos quedamos con el primero."""
+    if isinstance(valor, (list, tuple)):
+        valor = valor[0] if valor else None
+    if isinstance(valor, datetime):
+        return valor.strftime("%Y-%m-%d")
+    return str(valor or "").split(" ")[0] if valor else ""
+
+
+def _vcard_fn(entity: dict) -> str:
+    """Saca el nombre ('fn') del vCard de una entidad RDAP."""
+    for campo in entity.get("vcardArray", [None, []])[1]:
+        if isinstance(campo, list) and campo and campo[0] == "fn":
+            return str(campo[3] or "")
+    return ""
+
+
+async def _whois_rdap(domain: str) -> dict | None:
+    """Consulta RDAP (HTTPS, puerto 443) en vez del WHOIS clásico (puerto 43, que
+    muchos ccTLD bloquean). Devuelve fechas ISO limpias. None si RDAP no cubre el TLD."""
+    try:
+        async with httpx.AsyncClient(timeout=15, headers=_HEADERS, follow_redirects=True) as client:
+            r = await client.get(f"https://rdap.org/domain/{domain}")
+        if r.status_code != 200:
+            return None
+        d = r.json()
+        eventos = {e.get("eventAction"): e.get("eventDate", "")[:10] for e in d.get("events", [])}
+        registrar = org = country = ""
+        emails: list[str] = []
+        for ent in d.get("entities", []):
+            roles = ent.get("roles", [])
+            if "registrar" in roles and not registrar:
+                registrar = _vcard_fn(ent)
+            if "registrant" in roles:
+                org = org or _vcard_fn(ent)
+            for campo in ent.get("vcardArray", [None, []])[1]:
+                if isinstance(campo, list) and campo and campo[0] == "email" and campo[3] not in emails:
+                    emails.append(str(campo[3]))
+        return {
+            "domain":          domain,
+            "registrar":       registrar,
+            "creation_date":   eventos.get("registration", ""),
+            "expiration_date": eventos.get("expiration", ""),
+            "name_servers":    [n.get("ldhName", "") for n in d.get("nameservers", [])],
+            "emails":          emails,
+            "org":             org,
+            "country":         country,
+            "status":          d.get("status", []),
+            "fuente":          "RDAP",
+        }
+    except Exception:
+        return None
+
+
+def _whois_libreria(domain: str) -> dict | None:
+    """Fallback: la librería python-whois (puerto 43). Devuelve None si no hubo datos."""
     try:
         import whois
         data = whois.whois(domain)
-        return {
+        res = {
             "domain":          domain,
             "registrar":       str(data.registrar or ""),
-            "creation_date":   str(data.creation_date or ""),
-            "expiration_date": str(data.expiration_date or ""),
+            "creation_date":   _fecha_whois(data.creation_date),
+            "expiration_date": _fecha_whois(data.expiration_date),
             "name_servers":    list(data.name_servers or []),
             "emails":          list(data.emails if isinstance(data.emails, list) else ([data.emails] if data.emails else [])),
             "org":             str(data.org or ""),
             "country":         str(data.country or ""),
             "status":          list(data.status if isinstance(data.status, list) else ([data.status] if data.status else [])),
+            "fuente":          "whois",
         }
-    except Exception as e:
-        return {"error": str(e)}
+        # Si no se parseó nada útil (servidor no respondió, TLD no soportado), es None.
+        if not (res["registrar"] or res["creation_date"] or res["name_servers"]):
+            return None
+        return res
+    except Exception:
+        return None
+
+
+async def whois_lookup(domain: str) -> dict:
+    import asyncio
+    domain = (domain or "").strip().lower()
+    if not domain:
+        return {"error": "Indica un dominio."}
+    # 1) RDAP (HTTPS): fechas limpias y sin los bloqueos del WHOIS por puerto 43.
+    rdap = await _whois_rdap(domain)
+    if rdap:
+        return rdap
+    # 2) Fallback a la librería clásica, en un hilo para no bloquear el servidor.
+    lib = await asyncio.to_thread(_whois_libreria, domain)
+    if lib:
+        return lib
+    # 3) Nada por ninguna vía (típico en .es y otros ccTLD que no publican WHOIS/RDAP).
+    return {
+        "error": "No se obtuvieron datos WHOIS para este dominio.",
+        "info":  "Algunos dominios de país (p. ej. .es) no permiten consultas WHOIS "
+                 "automáticas ni tienen RDAP público; consúltalo en la web de su registro.",
+    }
 
 
 async def dns_lookup(domain: str) -> dict:
