@@ -132,6 +132,10 @@ pre.code-block{background:var(--bg);border:1px solid var(--border2);border-radiu
 .tools-grid{flex:1;overflow-y:auto;padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;align-content:start;}
 .tool-card{background:var(--bg3);border:1px solid var(--border);border-radius:var(--r2);padding:14px;cursor:pointer;transition:all .15s;position:relative;}
 .tool-card:hover{border-color:var(--border2);background:var(--bg4);}
+.tool-card.fav{border-color:rgba(245,200,0,.45);}
+.tool-fav-btn{margin-left:0;background:none;border:none;cursor:pointer;font-size:15px;line-height:1;color:var(--text3);padding:2px 4px;border-radius:var(--r);}
+.tool-fav-btn:hover{color:#f5c800;background:var(--bg2);}
+.tool-fav-btn.on{color:#f5c800;}
 .tool-card-hd{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px;}
 .tool-icon{width:34px;height:34px;border-radius:var(--r);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;background:var(--bg4);}
 .tool-name{font-size:13px;font-weight:700;color:var(--text);font-family:var(--mono);}
@@ -2739,7 +2743,7 @@ function renderToolsGrid(){
     const icon=toolIcon(t.name);
     const catStyle=t.category?`background:${catColor(t.category)}22;color:${catColor(t.category)};border-color:${catColor(t.category)}66`:'background:var(--bg4);color:var(--text3);border-color:var(--border)';
       const isWeb=(t.tool_type||'software')==='web';
-    return `<div class="tool-card" onclick="openToolModal(${t.id})">
+    return `<div class="tool-card${t.favorite?' fav':''}" onclick="openToolModal(${t.id})">
       ${(t.tags||[]).includes('catalogo-base')?`<span class="tool-badge" style="position:absolute;top:10px;right:10px;color:var(--purple);border-color:var(--purple);background:rgba(170,85,255,.12)" title="Herramienta del catálogo base de pentest">★ Base</span>`:''}
       <div class="tool-card-hd">
         <div class="tool-icon">${icon}</div>
@@ -2754,6 +2758,7 @@ function renderToolsGrid(){
         ${t.category?`<span class="tool-badge" style="${catStyle}">${catLabel(t.category)}</span>`:''}
         ${t.requires_api?`<span class="tool-badge" style="color:var(--orange);border-color:var(--orange);background:rgba(255,102,0,.1)">API Key</span>`:''}
         <span class="tool-mentions">×${t.mention_count} mención${t.mention_count!==1?'es':''}</span>
+        <button class="tool-fav-btn${t.favorite?' on':''}" onclick="event.stopPropagation();toggleToolFavorite(${t.id})" title="${t.favorite?'Quitar de favoritas':'Marcar como favorita (sale arriba)'}">${t.favorite?'⭐':'☆'}</button>
       </div>
     </div>`;
   }).join('');
@@ -2851,6 +2856,17 @@ async function updateTool(id){
     closeModal('toolModal');
     setStatus('Herramienta actualizada');
   }catch(e){setStatus('Error: '+e.message,'error');}
+}
+
+// Favoritas: el backend las devuelve primero, así que salen arriba en la cuadrícula
+async function toggleToolFavorite(id){
+  const t=S.tools.find(x=>x.id===id);
+  if(!t) return;
+  try{
+    await API.put('/api/tools/'+id,{favorite:!t.favorite});
+    await loadAll();
+    setStatus(t.favorite?('"'+t.name+'" quitada de favoritas'):('"'+t.name+'" marcada como favorita'));
+  }catch(e){ setStatus('Error: '+apiErrMsg(e),'error'); }
 }
 
 // ─── Ficha ampliada de herramienta (generada por IA, editable) ────────────────
