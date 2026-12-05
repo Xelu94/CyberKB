@@ -394,6 +394,76 @@ Responde solo con el Markdown del cheatsheet."""
     return _call_claude(prompt, max_tokens=2000)
 
 
+FICHA_INTERFACES = ("terminal", "aplicacion", "web")
+
+
+def generate_tool_ficha(name: str, description: str | None, category: str | None,
+                        url: str | None, existing_commands: list[str]) -> dict:
+    """Genera la ficha ampliada de una herramienta.
+
+    Las de terminal llevan comandos (que luego se guardan en el módulo Comandos);
+    las aplicaciones con interfaz y las webs llevan unos pocos pasos de uso cortos.
+    Lanza ValueError si la respuesta no es un JSON válido.
+    """
+    ya = "\n".join(f"- {c}" for c in existing_commands[:30]) or "(ninguno)"
+    prompt = f"""Eres un pentester experto. Escribe la ficha de la herramienta de ciberseguridad «{name}».
+Datos que ya tenemos (pueden estar incompletos): descripción: {description or "-"}; categoría: {category or "-"}; URL: {url or "-"}.
+Comandos que el usuario ya tiene guardados de esta herramienta (no los repitas):
+{ya}
+
+Responde SOLO con un JSON válido, sin texto alrededor, con esta forma:
+{{
+  "interfaz": "terminal" | "aplicacion" | "web",
+  "que_es": "<qué es y para qué sirve, máximo 2 frases>",
+  "fases": ["<fases del pentest donde se usa, de: reconocimiento, enumeracion, explotacion, post-explotacion, web-hacking, osint, forense, malware>"],
+  "instalacion": "<una línea: comando de instalación en Kali/Linux, o dónde descargarla o acceder>",
+  "comandos": [{{"command": "<comando exacto>", "description": "<qué hace, una frase>", "os": "linux" | "windows" | "powershell" | "both"}}],
+  "uso": ["<paso corto>"],
+  "ruido": "bajo" | "medio" | "alto",
+  "ruido_nota": "<por qué, una frase corta>",
+  "alternativas": ["<nombre>"]
+}}
+
+Reglas:
+- "interfaz": "terminal" si se usa principalmente desde línea de comandos; "aplicacion" si tiene interfaz gráfica (p. ej. Burp Suite, Wireshark); "web" si es un servicio en el navegador (p. ej. VirusTotal).
+- Si es "terminal": entre 4 y 6 comandos reales y útiles, de lo básico a lo avanzado, con marcadores como TARGET, IP, PUERTO, URL o WORDLIST. "uso" vacío.
+- Si es "aplicacion" o "web": "comandos" vacío y "uso" con 3 a 5 pasos de máximo 12 palabras cada uno.
+- No inventes opciones ni flags: si dudas de uno, no lo pongas.
+- Máximo 3 alternativas. Todo en español."""
+    raw = _call_claude(prompt, max_tokens=1500).strip()
+    if raw.startswith("```"):
+        raw = re.sub(r"^```[a-z]*\n?", "", raw)
+        raw = re.sub(r"\n?```$", "", raw)
+    try:
+        data = json.loads(raw)
+    except Exception as e:
+        raise ValueError("La IA no devolvió una ficha válida") from e
+
+    interfaz = data.get("interfaz") if data.get("interfaz") in FICHA_INTERFACES else "terminal"
+    comandos = []
+    if interfaz == "terminal":
+        for c in data.get("comandos") or []:
+            cmd = (c.get("command") or "").strip() if isinstance(c, dict) else ""
+            if not cmd:
+                continue
+            os_ = c.get("os")
+            if os_ not in ("linux", "windows", "powershell", "both"):
+                os_ = detect_command_os(cmd)
+            comandos.append({"command": cmd, "description": (c.get("description") or "").strip(), "os": os_})
+    return {
+        "interfaz": interfaz,
+        "que_es": (data.get("que_es") or "").strip(),
+        "fases": [f for f in (data.get("fases") or []) if f in CATEGORIES],
+        "instalacion": (data.get("instalacion") or "").strip(),
+        "comandos": comandos,
+        "uso": [] if interfaz == "terminal" else [str(u).strip() for u in (data.get("uso") or [])][:5],
+        "ruido": data.get("ruido") if data.get("ruido") in ("bajo", "medio", "alto") else None,
+        "ruido_nota": (data.get("ruido_nota") or "").strip(),
+        "alternativas": [str(a).strip() for a in (data.get("alternativas") or [])][:3],
+        "origen": "ia",
+    }
+
+
 def generate_audit_report(audit_type: str, items: list[dict], progress: int) -> dict:
     """Generate technical and executive audit reports from checklist data."""
     # Build items text

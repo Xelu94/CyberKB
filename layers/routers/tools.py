@@ -3,7 +3,9 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import Tool
 from models import Command
+from datetime import datetime
 import json
+import claude_service as ai
 
 
 from layers.routers_functions import _tool_dict, _cmd_dict, ToolUpdate, ToolCreate
@@ -98,3 +100,54 @@ def delete_tool(tool_id: int, db: Session = Depends(get_db)):
     return
 
 
+
+
+@router.post("/api/tools/{tool_id}/ficha")
+def generate_ficha(tool_id: int, db: Session = Depends(get_db)):
+    """Genera (o regenera) con IA la ficha ampliada de una herramienta.
+
+    Si es de terminal, sus comandos se guardan también en el módulo Comandos
+    con tool_name = nombre de la herramienta, para que aparezcan agrupados allí.
+    Al regenerar, los comandos que puso la IA la vez anterior (etiqueta
+    "ficha-ia") se sustituyen; los que guardó el usuario no se tocan.
+    """
+    t = db.query(Tool).filter(Tool.id == tool_id).first()
+    if not t:
+        raise HTTPException(404, "Tool not found")
+    all_cmds = db.query(Command).filter(Command.tool_name.ilike(t.name)).all()
+    previos_ia = [c for c in all_cmds if "ficha-ia" in json.loads(c.tags or "[]")]
+    existing = [c for c in all_cmds if c not in previos_ia]
+    try:
+        ficha = ai.generate_tool_ficha(
+            t.name, t.description, t.category, t.url, [c.command for c in existing]
+        )
+    except ValueError as e:
+        raise HTTPException(502, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Error llamando a la IA: {e}")
+
+    ficha["fecha"] = datetime.utcnow().isoformat(timespec="seconds")
+    t.ficha = json.dumps(ficha, ensure_ascii=False)
+    for c in previos_ia:
+        db.delete(c)
+
+    ya = {c.command.strip() for c in existing}
+    added = 0
+    for c in ficha["comandos"]:
+        if c["command"] in ya:
+            continue
+        db.add(Command(
+            command=c["command"],
+            description=c["description"] or None,
+            tool_name=t.name,
+            os=c["os"],
+            category=t.category,
+            tags=json.dumps(["ficha-ia"]),
+            flags="[]",
+            examples="[]",
+        ))
+        ya.add(c["command"])
+        added += 1
+    db.commit()
+    db.refresh(t)
+    return {**_tool_dict(t), "commands_added": added}
