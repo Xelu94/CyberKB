@@ -14,7 +14,8 @@ router = APIRouter()
 
 @router.get("/api/tools")
 def list_tools(db: Session = Depends(get_db)):
-    tools = db.query(Tool).order_by(Tool.mention_count.desc()).all()
+    # Favoritas primero; dentro de cada grupo, las más mencionadas
+    tools = db.query(Tool).order_by(Tool.favorite.desc(), Tool.mention_count.desc()).all()
     return [_tool_dict(t) for t in tools]
 
 
@@ -46,6 +47,12 @@ def update_tool(tool_id: int, data: ToolUpdate, db: Session = Depends(get_db)):
         t.requires_api = data.requires_api
     if data.api_info is not None:
         t.api_info = data.api_info
+    if data.tool_type is not None:
+        t.tool_type = data.tool_type
+    if data.favorite is not None:
+        t.favorite = data.favorite
+    if data.ficha is not None:
+        t.ficha = json.dumps(data.ficha, ensure_ascii=False)
     db.commit()
     db.refresh(t)
     return _tool_dict(t)

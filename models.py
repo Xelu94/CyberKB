@@ -72,6 +72,10 @@ class Tool(Base):
     requires_api = Column(Boolean, default=False)
     api_info = Column(Text, nullable=True)
     mention_count = Column(Integer, default=1)
+    # Ficha ampliada (JSON): qué es, fase, instalación, comandos o pasos de uso,
+    # ruido y alternativas. La genera la IA bajo demanda y se puede editar.
+    ficha = Column(Text, nullable=True)
+    favorite = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

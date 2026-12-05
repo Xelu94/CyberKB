@@ -40,6 +40,9 @@ class ToolUpdate(BaseModel):
     use_cases: Optional[list[str]] = None
     requires_api: Optional[bool] = None
     api_info: Optional[str] = None
+    tool_type: Optional[str] = None
+    favorite: Optional[bool] = None
+    ficha: Optional[dict] = None
 
 
 class ToolCreate(BaseModel):
@@ -127,6 +130,8 @@ def _tool_dict(t: Tool) -> dict:
         "requires_api": t.requires_api,
         "api_info": t.api_info,
         "mention_count": t.mention_count,
+        "ficha": json.loads(t.ficha) if t.ficha else None,
+        "favorite": bool(t.favorite),
         "created_at": t.created_at.isoformat() if t.created_at else None,
     }
 

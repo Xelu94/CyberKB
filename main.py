@@ -70,6 +70,8 @@ def _migrate_db():
     migrations = [
         "ALTER TABLE commands ADD COLUMN os TEXT DEFAULT 'linux'",
         "ALTER TABLE tools ADD COLUMN tool_type TEXT DEFAULT 'software'",
+        "ALTER TABLE tools ADD COLUMN ficha TEXT",
+        "ALTER TABLE tools ADD COLUMN favorite BOOLEAN DEFAULT 0",
     ]
     with engine.connect() as conn:
         for sql in migrations:
