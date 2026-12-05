@@ -2793,6 +2793,7 @@ async function openToolModal(id){
       t.use_cases.forEach(u=>html+=`<li style="font-size:12px;color:var(--text2);margin-bottom:3px">${esc(u)}</li>`);
       html+=`</ul></div>`;
     }
+    html+=renderToolFicha(t);
     if(t.notes&&t.notes.length){
       html+=`<div style="margin-bottom:8px;"><div class="ai-section-title">Notas relacionadas (${t.notes.length})</div>`;
       t.notes.forEach(n=>html+=`<div class="note-row" style="padding:4px 0" onclick="loadNote(${n.id});closeModal('toolModal')">
@@ -2800,7 +2801,10 @@ async function openToolModal(id){
       html+='</div>';
     }
     if(t.commands&&t.commands.length){
-      html+=`<div><div class="ai-section-title">Comandos (${t.commands.length})</div>`;
+      html+=`<div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div class="ai-section-title">Comandos (${t.commands.length})</div>
+        <button class="enum-copy-btn" onclick='goToToolCommands(${jarg(t.name)})' title="Abrir el módulo Comandos filtrado por esta herramienta">Ver en Comandos →</button>
+      </div>`;
       t.commands.slice(0,10).forEach(c=>html+=`<div class="cmd-entry" style="cursor:default">
         <div class="cmd-entry-cmd">${esc(c.command)}</div>
         ${c.description?`<div class="cmd-entry-desc">${esc(c.description)}</div>`:''}
@@ -2847,6 +2851,117 @@ async function updateTool(id){
     closeModal('toolModal');
     setStatus('Herramienta actualizada');
   }catch(e){setStatus('Error: '+e.message,'error');}
+}
+
+// ─── Ficha ampliada de herramienta (generada por IA, editable) ────────────────
+// Las de terminal llevan comandos, que el backend guarda en el módulo Comandos
+// (aparecen abajo, en "Comandos"); las aplicaciones y webs llevan pasos de uso.
+const FICHA_INTERFAZ={terminal:'⌨ Terminal',aplicacion:'🖥 Aplicación',web:'🌐 Web'};
+const FICHA_RUIDO={bajo:'var(--green)',medio:'var(--orange)',alto:'var(--red)'};
+function apiErrMsg(e){
+  try{ return JSON.parse(e.message).detail||e.message; }catch(_){ return e.message; }
+}
+function renderToolFicha(t){
+  const f=t.ficha;
+  const box='margin:10px 0;padding:10px 12px;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r2);';
+  if(!f){
+    return `<div style="${box}display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <span style="font-size:12px;color:var(--text3)">Sin ficha ampliada todavía.</span>
+      <button class="btn-ai" id="fichaGenBtn" onclick="generateToolFicha(${t.id})">✦ Completar ficha con IA</button>
+    </div>`;
+  }
+  const fecha=f.fecha?new Date(f.fecha+'Z').toLocaleDateString('es-ES'):'';
+  const origen=f.origen==='editado'?'Editada a mano':'Generada por IA';
+  let h=`<div style="${box}">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      <div class="ai-section-title" style="margin:0">Ficha</div>
+      <span class="tool-badge" style="color:var(--cyan);border-color:var(--cyan)">${FICHA_INTERFAZ[f.interfaz]||esc(f.interfaz||'')}</span>
+      <span style="font-size:10px;color:var(--text3);font-family:var(--mono)">${origen}${fecha?' · '+fecha:''}</span>
+      <div style="flex:1"></div>
+      <button class="enum-copy-btn" onclick="toggleFichaEdit()">✎ Editar</button>
+      <button class="enum-copy-btn" id="fichaGenBtn" onclick="generateToolFicha(${t.id},true)" title="Volver a generar con IA">↻ Regenerar</button>
+    </div>
+    <div id="fichaView">`;
+  if(f.que_es) h+=`<div style="font-size:12.5px;color:var(--text2);line-height:1.6;margin-bottom:8px">${esc(f.que_es)}</div>`;
+  if(f.fases&&f.fases.length) h+=`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px">${f.fases.map(c=>`<span class="cat-badge cat-${c}">${catLabel(c)}</span>`).join('')}</div>`;
+  if(f.instalacion) h+=`<div class="ai-section-title">Instalación</div>
+    <div class="enum-cmd-row" style="margin-bottom:8px"><div class="enum-cmd-code" style="white-space:pre-wrap;word-break:break-word">${esc(f.instalacion)}</div><button class="enum-copy-btn" onclick='enumCopy(this,${jarg(f.instalacion)})'>⎘</button></div>`;
+  if(f.uso&&f.uso.length) h+=`<div class="ai-section-title">Cómo se usa</div>
+    <ol style="margin:4px 0 8px 18px">${f.uso.map(u=>`<li style="font-size:12px;color:var(--text2);margin-bottom:3px">${esc(u)}</li>`).join('')}</ol>`;
+  if(f.interfaz==='terminal'&&f.comandos&&f.comandos.length) h+=`<div style="font-size:11px;color:var(--text3);margin-bottom:8px">${f.comandos.length} comandos generados — guardados en el módulo Comandos (abajo).</div>`;
+  if(f.ruido) h+=`<div style="font-size:12px;color:var(--text2);margin-bottom:6px"><span class="ai-section-title" style="display:inline;margin-right:6px">Ruido</span><b style="color:${FICHA_RUIDO[f.ruido]||'var(--text2)'}">${esc(f.ruido)}</b>${f.ruido_nota?' — '+esc(f.ruido_nota):''}</div>`;
+  if(f.alternativas&&f.alternativas.length) h+=`<div style="font-size:12px;color:var(--text2)"><span class="ai-section-title" style="display:inline;margin-right:6px">Alternativas</span>${f.alternativas.map(esc).join(' · ')}</div>`;
+  h+=`</div>`;
+  // Formulario de edición de la ficha (oculto hasta pulsar ✎ Editar)
+  const ta='width:100%;background:var(--bg3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r);padding:5px 8px;font-size:12px;margin-bottom:6px;font-family:inherit;';
+  h+=`<div id="fichaEdit" style="display:none">
+    <label style="font-size:10px;color:var(--text3)">Qué es</label>
+    <textarea id="fichaEdQue" rows="3" style="${ta}">${esc(f.que_es||'')}</textarea>
+    <label style="font-size:10px;color:var(--text3)">Instalación</label>
+    <input id="fichaEdInst" type="text" value="${esc(f.instalacion||'')}" style="${ta}">
+    ${f.interfaz!=='terminal'?`<label style="font-size:10px;color:var(--text3)">Cómo se usa (un paso por línea)</label>
+    <textarea id="fichaEdUso" rows="5" style="${ta}">${esc((f.uso||[]).join('\n'))}</textarea>`:''}
+    <label style="font-size:10px;color:var(--text3)">Nota de ruido</label>
+    <input id="fichaEdRuido" type="text" value="${esc(f.ruido_nota||'')}" style="${ta}">
+    <label style="font-size:10px;color:var(--text3)">Alternativas (separadas por comas)</label>
+    <input id="fichaEdAlt" type="text" value="${esc((f.alternativas||[]).join(', '))}" style="${ta}">
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn-outline" onclick="toggleFichaEdit()">Cancelar</button>
+      <button class="btn-green" onclick="saveToolFicha(${t.id})">Guardar ficha</button>
+    </div>
+  </div></div>`;
+  return h;
+}
+function toggleFichaEdit(){
+  const ed=document.getElementById('fichaEdit'), vw=document.getElementById('fichaView');
+  const show=ed.style.display==='none';
+  ed.style.display=show?'block':'none';
+  vw.style.display=show?'none':'block';
+}
+async function generateToolFicha(id,regen){
+  if(regen&&!confirm('¿Volver a generar la ficha con IA? Se sustituirá la actual y los comandos que puso la IA antes (los tuyos no se tocan).')) return;
+  const btn=document.getElementById('fichaGenBtn');
+  if(btn){ btn.disabled=true; btn.textContent='✦ Generando ficha…'; }
+  setStatus('Generando ficha con IA…');
+  try{
+    const r=await API.post('/api/tools/'+id+'/ficha',{});
+    await loadAll();
+    await openToolModal(id);
+    setStatus('Ficha generada'+(r.commands_added?' — '+r.commands_added+' comandos añadidos a Comandos':''));
+  }catch(e){
+    setStatus('Error generando la ficha: '+apiErrMsg(e),'error');
+    if(btn){ btn.disabled=false; btn.textContent=regen?'↻ Regenerar':'✦ Completar ficha con IA'; }
+  }
+}
+async function saveToolFicha(id){
+  const t=S.tools.find(x=>x.id===id);
+  if(!t||!t.ficha) return;
+  const lines=v=>v.split('\n').map(s=>s.trim()).filter(Boolean);
+  const f={...t.ficha,
+    que_es:document.getElementById('fichaEdQue').value.trim(),
+    instalacion:document.getElementById('fichaEdInst').value.trim(),
+    ruido_nota:document.getElementById('fichaEdRuido').value.trim(),
+    alternativas:document.getElementById('fichaEdAlt').value.split(',').map(s=>s.trim()).filter(Boolean),
+    origen:'editado',
+  };
+  const uso=document.getElementById('fichaEdUso');
+  if(uso) f.uso=lines(uso.value);
+  try{
+    await API.put('/api/tools/'+id,{ficha:f});
+    await loadAll();
+    await openToolModal(id);
+    setStatus('Ficha guardada');
+  }catch(e){ setStatus('Error guardando la ficha: '+apiErrMsg(e),'error'); }
+}
+function goToToolCommands(name){
+  closeModal('toolModal');
+  switchTab('commands');
+  setOsFilter('all',document.getElementById('osBtn-all'));
+  document.getElementById('cmdSearch').value='';
+  const sel=document.getElementById('cmdFilter');
+  const opt=[...sel.options].find(o=>o.value.toLowerCase()===name.toLowerCase());
+  sel.value=opt?opt.value:'';
+  renderCommands();
 }
 
 // ─── Añadir / borrar / sembrar herramientas (módulo Herramientas) ─────────────
