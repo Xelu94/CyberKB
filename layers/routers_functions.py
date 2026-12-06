@@ -50,7 +50,7 @@ class ToolCreate(BaseModel):
     url: Optional[str] = None
     description: Optional[str] = None
     category: Optional[str] = None
-    tool_type: Optional[str] = "software"
+    tool_type: Optional[str] = None
     requires_api: Optional[bool] = False
     api_info: Optional[str] = None
 
@@ -124,7 +124,7 @@ def _tool_dict(t: Tool) -> dict:
         "url": t.url,
         "description": t.description,
         "category": t.category,
-        "tool_type": t.tool_type or "software",
+        "tool_type": t.tool_type or "terminal",
         "use_cases": json.loads(t.use_cases or "[]"),
         "tags": json.loads(t.tags or "[]"),
         "requires_api": t.requires_api,

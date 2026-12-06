@@ -702,8 +702,9 @@ La IA clasificará el contenido, extraerá comandos, herramientas y CVEs automá
     <div class="tools-toolbar">
       <div style="display:flex;gap:4px;flex-shrink:0;">
         <button class="os-btn active" id="typeBtn-all" onclick="setToolTypeFilter('all',this)">Todas</button>
-        <button class="os-btn" id="typeBtn-software" onclick="setToolTypeFilter('software',this)">⚙ Software</button>
-        <button class="os-btn" id="typeBtn-web" onclick="setToolTypeFilter('web',this)">🌐 Recursos Web</button>
+        <button class="os-btn" id="typeBtn-terminal" onclick="setToolTypeFilter('terminal',this)">⌨ Terminal</button>
+        <button class="os-btn" id="typeBtn-aplicacion" onclick="setToolTypeFilter('aplicacion',this)">🖥 Aplicación</button>
+        <button class="os-btn" id="typeBtn-web" onclick="setToolTypeFilter('web',this)">🌐 Web</button>
       </div>
       <input type="text" id="toolSearch" placeholder="buscar..." oninput="renderToolsGrid()" class="sel" style="flex:1;min-width:120px;">
       <select class="sel" id="toolCatFilter" onchange="renderToolsGrid()">
@@ -1696,8 +1697,9 @@ EXEC xp_cmdshell 'whoami';</pre>
       <div style="flex:1;">
         <label>Tipo</label>
         <select id="atType" class="sel" style="width:100%;">
-          <option value="software">⚙ Software</option>
-          <option value="web">🌐 Recurso web</option>
+          <option value="terminal">⌨ Terminal</option>
+          <option value="aplicacion">🖥 Aplicación</option>
+          <option value="web">🌐 Web</option>
         </select>
       </div>
     </div>
@@ -2726,7 +2728,7 @@ function renderToolsGrid(){
   const q=(document.getElementById('toolSearch').value||'').toLowerCase();
   const cat=document.getElementById('toolCatFilter').value;
   let tools=S.tools;
-  if(S.toolTypeFilter&&S.toolTypeFilter!=='all') tools=tools.filter(t=>(t.tool_type||'software')===S.toolTypeFilter);
+  if(S.toolTypeFilter&&S.toolTypeFilter!=='all') tools=tools.filter(t=>toolType(t)===S.toolTypeFilter);
   if(q) tools=tools.filter(t=>t.name.toLowerCase().includes(q)||(t.description||'').toLowerCase().includes(q));
   if(cat) tools=tools.filter(t=>t.category===cat);
 
@@ -2742,7 +2744,7 @@ function renderToolsGrid(){
   document.getElementById('toolsGrid').innerHTML=tools.map(t=>{
     const icon=toolIcon(t.name);
     const catStyle=t.category?`background:${catColor(t.category)}22;color:${catColor(t.category)};border-color:${catColor(t.category)}66`:'background:var(--bg4);color:var(--text3);border-color:var(--border)';
-      const isWeb=(t.tool_type||'software')==='web';
+      const tt=toolType(t), ttColor=TOOL_TYPE_COLOR[tt];
     return `<div class="tool-card${t.favorite?' fav':''}" onclick="openToolModal(${t.id})">
       ${(t.tags||[]).includes('catalogo-base')?`<span class="tool-badge" style="position:absolute;top:10px;right:10px;color:var(--purple);border-color:var(--purple);background:rgba(170,85,255,.12)" title="Herramienta del catálogo base de pentest">★ Base</span>`:''}
       <div class="tool-card-hd">
@@ -2754,7 +2756,7 @@ function renderToolsGrid(){
       </div>
       ${t.description?`<div class="tool-desc">${esc(t.description)}</div>`:''}
       <div class="tool-footer">
-        ${isWeb?`<span class="tool-badge" style="color:var(--cyan);border-color:var(--cyan);background:rgba(0,221,255,.1)">🌐 Web</span>`:`<span class="tool-badge" style="color:var(--green);border-color:var(--green);background:rgba(0,255,136,.1)">⚙ SW</span>`}
+        <span class="tool-badge" style="color:${ttColor};border-color:${ttColor}">${FICHA_INTERFAZ[tt]}</span>
         ${t.category?`<span class="tool-badge" style="${catStyle}">${catLabel(t.category)}</span>`:''}
         ${t.requires_api?`<span class="tool-badge" style="color:var(--orange);border-color:var(--orange);background:rgba(255,102,0,.1)">API Key</span>`:''}
         <span class="tool-mentions">×${t.mention_count} mención${t.mention_count!==1?'es':''}</span>
@@ -2826,7 +2828,7 @@ async function openToolModal(id){
       <input id="toolEditUrl" type="text" value="${esc(t.url||'')}" placeholder="URL https://..." style="width:100%;background:var(--bg3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r);padding:5px 8px;font-size:11px;outline:none;font-family:var(--mono);margin-bottom:6px">
       <div style="display:flex;gap:8px;margin-bottom:6px">
         <select id="toolEditCat" class="sel" style="flex:1"><option value="">— sin categoría —</option>${_catOpts}</select>
-        <select id="toolEditType" class="sel" style="flex:1"><option value="software" ${t.tool_type!=='web'?'selected':''}>⚙ Software</option><option value="web" ${t.tool_type==='web'?'selected':''}>🌐 Web</option></select>
+        <select id="toolEditType" class="sel" style="flex:1">${Object.entries(FICHA_INTERFAZ).map(([v,l])=>`<option value="${v}" ${toolType(t)===v?'selected':''}>${l}</option>`).join('')}</select>
       </div>
       <label style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text2);margin-bottom:6px;cursor:pointer;letter-spacing:0;text-transform:none;"><input type="checkbox" id="toolEditApi" ${t.requires_api?'checked':''} style="width:auto;flex-shrink:0;margin:0;"> Requiere API key</label>
       <textarea id="toolEditDesc" placeholder="Descripción..." style="width:100%;background:var(--bg3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r);padding:5px 8px;font-size:11px;outline:none;font-family:var(--mono);min-height:60px;resize:vertical">${esc(t.description||'')}</textarea>
@@ -2873,6 +2875,8 @@ async function toggleToolFavorite(id){
 // Las de terminal llevan comandos, que el backend guarda en el módulo Comandos
 // (aparecen abajo, en "Comandos"); las aplicaciones y webs llevan pasos de uso.
 const FICHA_INTERFAZ={terminal:'⌨ Terminal',aplicacion:'🖥 Aplicación',web:'🌐 Web'};
+const TOOL_TYPE_COLOR={terminal:'var(--green)',aplicacion:'var(--purple)',web:'var(--cyan)'};
+function toolType(t){ return FICHA_INTERFAZ[t.tool_type]?t.tool_type:'terminal'; }
 const FICHA_RUIDO={bajo:'var(--green)',medio:'var(--orange)',alto:'var(--red)'};
 function apiErrMsg(e){
   try{ return JSON.parse(e.message).detail||e.message; }catch(_){ return e.message; }
@@ -2984,7 +2988,7 @@ function goToToolCommands(name){
 function openAddTool(){
   ['atName','atUrl','atDesc'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('atCat').value='';
-  document.getElementById('atType').value='software';
+  document.getElementById('atType').value='terminal';
   document.getElementById('atApi').checked=false;
   document.getElementById('addToolModal').classList.add('show');
 }

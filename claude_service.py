@@ -90,8 +90,32 @@ def detect_command_os(cmd: str) -> str:
     return "both"
 
 
+# Herramientas con interfaz gráfica propia: no se usan desde la terminal
+GUI_APPS: set[str] = {
+    "burp suite", "burp", "burpsuite", "wireshark", "bloodhound", "owasp zap", "zap",
+    "zaproxy", "ghidra", "maltego", "autopsy", "ida", "ida pro", "x64dbg", "ollydbg",
+    "postman", "nessus", "openvas", "cobalt strike", "armitage", "beef", "dnspy",
+    "process hacker", "process monitor", "procmon", "regshot", "putty", "winscp",
+}
+
+TOOL_TYPES = ("terminal", "aplicacion", "web")
+
+
+def normalize_tool_type(name: str, proposed: str | None = None) -> str:
+    """terminal | aplicacion | web. Acepta el antiguo 'software' y lo reparte."""
+    clave = (name or "").strip().lower()
+    if clave in WEB_RESOURCES:
+        return "web"
+    p = (proposed or "").strip().lower()
+    if p in ("app", "aplicación"):
+        p = "aplicacion"
+    if p in TOOL_TYPES:
+        return p
+    return "aplicacion" if clave in GUI_APPS else "terminal"
+
+
 def detect_tool_type(name: str) -> str:
-    return "web" if name.lower() in WEB_RESOURCES else "software"
+    return normalize_tool_type(name)
 
 
 KNOWN_TOOLS: dict[str, str | None] = {

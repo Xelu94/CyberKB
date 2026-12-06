@@ -69,7 +69,7 @@ def _migrate_db():
     from sqlalchemy import text
     migrations = [
         "ALTER TABLE commands ADD COLUMN os TEXT DEFAULT 'linux'",
-        "ALTER TABLE tools ADD COLUMN tool_type TEXT DEFAULT 'software'",
+        "ALTER TABLE tools ADD COLUMN tool_type TEXT DEFAULT 'terminal'",
         "ALTER TABLE tools ADD COLUMN ficha TEXT",
         "ALTER TABLE tools ADD COLUMN favorite BOOLEAN DEFAULT 0",
     ]
@@ -80,6 +80,16 @@ def _migrate_db():
                 conn.commit()
             except Exception:
                 pass  # column already exists
+    # tool_type pasó de software|web a terminal|aplicacion|web
+    from database import SessionLocal
+    from claude_service import normalize_tool_type
+    db = SessionLocal()
+    try:
+        for t in db.query(Tool).filter((Tool.tool_type.is_(None)) | (Tool.tool_type == "software")).all():
+            t.tool_type = normalize_tool_type(t.name, t.tool_type)
+        db.commit()
+    finally:
+        db.close()
 
 
 GOOGLE_DORKS = [
@@ -389,6 +399,7 @@ def _seed_base_tools(_=None):
     if marker.exists():
         return
     from database import SessionLocal
+    from claude_service import normalize_tool_type
     db = SessionLocal()
     try:
         for td in _TOOLS_SEED:
@@ -397,7 +408,7 @@ def _seed_base_tools(_=None):
                 continue
             db.add(Tool(
                 name=td["name"], url=td.get("url"), description=td.get("description"),
-                category=td.get("category"), tool_type=td.get("tool_type", "software"),
+                category=td.get("category"), tool_type=normalize_tool_type(td["name"], td.get("tool_type")),
                 requires_api=False, mention_count=1,
                 tags=json.dumps(["catalogo-base"]),
             ))

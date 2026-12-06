@@ -163,9 +163,7 @@ def _catalogo(nombre: str, tipo_propuesto: str) -> tuple[str | None, str]:
     """
     clave = nombre.lower()
     url = _texto(ai.KNOWN_TOOLS.get(clave), LONGITUDES["tool_url"]) or None
-    if clave in ai.WEB_RESOURCES:
-        return url, "web"
-    return url, "web" if tipo_propuesto == "web" else "software"
+    return url, ai.normalize_tool_type(nombre, tipo_propuesto)
 
 
 def _herramientas(db: Session, nota: Note, datos: Agrupacion) -> list[int]:

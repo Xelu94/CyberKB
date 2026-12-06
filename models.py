@@ -66,7 +66,7 @@ class Tool(Base):
     url = Column(String(500), nullable=True)
     description = Column(Text, nullable=True)
     category = Column(String(100), nullable=True)
-    tool_type = Column(String(20), nullable=True, default="software")  # software | web
+    tool_type = Column(String(20), nullable=True, default="terminal")  # terminal | aplicacion | web
     use_cases = Column(Text, nullable=True)
     tags = Column(Text, nullable=True)
     requires_api = Column(Boolean, default=False)

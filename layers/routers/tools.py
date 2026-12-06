@@ -50,7 +50,7 @@ def update_tool(tool_id: int, data: ToolUpdate, db: Session = Depends(get_db)):
     if data.api_info is not None:
         t.api_info = data.api_info
     if data.tool_type is not None:
-        t.tool_type = data.tool_type
+        t.tool_type = ai.normalize_tool_type(t.name, data.tool_type)
     if data.favorite is not None:
         t.favorite = data.favorite
     if data.ficha is not None:
@@ -78,7 +78,7 @@ def create_tool(data: ToolCreate, db: Session = Depends(get_db)):
         url=data.url or None,
         description=data.description or None,
         category=data.category or None,
-        tool_type=data.tool_type or "software",
+        tool_type=ai.normalize_tool_type(data.name, data.tool_type),
         requires_api=bool(data.requires_api),
         api_info=data.api_info or None,
         mention_count=1,
@@ -128,6 +128,7 @@ def generate_ficha(tool_id: int, db: Session = Depends(get_db)):
 
     ficha["fecha"] = datetime.utcnow().isoformat(timespec="seconds")
     t.ficha = json.dumps(ficha, ensure_ascii=False)
+    t.tool_type = ai.normalize_tool_type(t.name, ficha.get("interfaz"))
     for c in previos_ia:
         db.delete(c)
 
