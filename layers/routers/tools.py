@@ -141,6 +141,8 @@ def generate_ficha(tool_id: int, db: Session = Depends(get_db)):
         t.requires_api = True
     if not t.category and ficha["fases"]:
         t.category = ficha["fases"][0]
+    if ficha["que_es"]:
+        t.description = ficha["que_es"]  # la tarjeta y la ficha muestran el mismo texto
     t.ficha = json.dumps(ficha, ensure_ascii=False)
     for c in previos_ia:
         db.delete(c)

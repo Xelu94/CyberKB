@@ -139,8 +139,8 @@ pre.code-block{background:var(--bg);border:1px solid var(--border2);border-radiu
 .tool-card-hd{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px;}
 .tool-icon{width:34px;height:34px;border-radius:var(--r);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;background:var(--bg4);}
 .tool-name{font-size:13px;font-weight:700;color:var(--text);font-family:var(--mono);}
-.tool-url{font-size:10px;color:var(--blue);font-family:var(--mono);margin-top:2px;display:block;}
-.tool-desc{font-size:11.5px;color:var(--text2);line-height:1.5;margin-bottom:8px;}
+.tool-url{font-size:10px;color:var(--blue);font-family:var(--mono);margin-top:2px;display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:top;}
+.tool-desc{font-size:11.5px;color:var(--text2);line-height:1.5;margin-bottom:8px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
 .tool-footer{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .tool-badge{padding:2px 8px;border-radius:12px;font-size:9px;font-family:var(--mono);border:1px solid;}
 .tool-mentions{margin-left:auto;font-size:9px;color:var(--text3);font-family:var(--mono);}
@@ -2754,7 +2754,7 @@ function renderToolsGrid(){
           ${t.url?`<a href="${esc(t.url)}" target="_blank" class="tool-url" onclick="event.stopPropagation()">↗ ${esc(t.url.replace(/^https?:\/\//,''))}</a>`:'<span class="tool-url" style="color:var(--text3)">Sin URL</span>'}
         </div>
       </div>
-      ${t.description?`<div class="tool-desc">${esc(t.description)}</div>`:''}
+      ${toolQueEs(t)?`<div class="tool-desc" title="${esc(toolQueEs(t))}">${esc(toolQueEs(t))}</div>`:''}
       <div class="tool-footer">
         <span class="tool-badge" style="color:${ttColor};border-color:${ttColor}">${FICHA_INTERFAZ[tt]}</span>
         ${t.category?`<span class="tool-badge" style="${catStyle}">${catLabel(t.category)}</span>`:''}
@@ -2802,11 +2802,11 @@ async function openToolModal(id){
       <button class="tool-fav-btn${t.favorite?' on':''}" onclick="toggleToolFavorite(${t.id}).then(()=>openToolModal(${t.id}))" title="${t.favorite?'Quitar de favoritas':'Marcar como favorita'}">${t.favorite?'⭐':'☆'}</button>
       <button class="enum-copy-btn" onclick="toggleToolEdit()">✎ Editar</button>
     </div>
-    ${t.url?`<a href="${esc(t.url)}" target="_blank" class="tool-url" style="display:inline-block;margin-bottom:10px">↗ ${esc(t.url.replace(/^https?:\/\//,''))}</a>`:''}
-    <div id="toolView">`;
+    <div id="toolView">
+    ${t.url?`<a href="${esc(t.url)}" target="_blank" class="tool-url" style="margin-bottom:10px">↗ ${esc(t.url.replace(/^https?:\/\//,''))}</a><br>`:''}`;
 
     // 2. Qué es
-    const que=f.que_es||t.description;
+    const que=toolQueEs(t);
     if(que) html+=`<div style="font-size:12.5px;color:var(--text2);line-height:1.6;margin-bottom:12px">${esc(que)}</div>`;
     if(!t.ficha) html+=`<div style="margin:0 0 12px;padding:10px 12px;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r2);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
       <span style="font-size:12px;color:var(--text3)">Sin ficha todavía: la IA añade instalación, uso, ruido y alternativas.</span>
@@ -2953,6 +2953,7 @@ async function toggleToolFavorite(id){
 // (aparecen abajo, en "Comandos"); las aplicaciones y webs llevan pasos de uso.
 const FICHA_INTERFAZ={terminal:'⌨ Terminal',aplicacion:'🖥 Aplicación',web:'🌐 Web'};
 const TOOL_TYPE_COLOR={terminal:'var(--green)',aplicacion:'var(--purple)',web:'var(--cyan)'};
+function toolQueEs(t){ return (t.ficha&&t.ficha.que_es)||t.description||''; }
 function toolType(t){ return FICHA_INTERFAZ[t.tool_type]?t.tool_type:'terminal'; }
 const FICHA_RUIDO={bajo:'var(--green)',medio:'var(--orange)',alto:'var(--red)'};
 function apiErrMsg(e){
