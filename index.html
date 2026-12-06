@@ -2787,54 +2787,97 @@ function toolIcon(name){
 async function openToolModal(id){
   try{
     const t=await API.get('/api/tools/'+id);
+    const f=t.ficha||{}, tt=toolType(t), col=TOOL_TYPE_COLOR[tt];
+    const sec=(title,body)=>`<div style="margin-bottom:12px"><div class="ai-section-title">${title}</div>${body}</div>`;
+    const li=arr=>arr.map(u=>`<li style="font-size:12px;color:var(--text2);margin-bottom:3px">${esc(u)}</li>`).join('');
     document.getElementById('tmName').textContent='⚙ '+t.name;
-    let html=`<div class="osint-kv" style="margin-bottom:10px;">`;
-    if(t.url) html+=`<span class="osint-key">URL</span><span class="osint-val"><a href="${esc(t.url)}" target="_blank" style="color:var(--blue)">${esc(t.url)}</a></span>`;
-    if(t.category) html+=`<span class="osint-key">Categoría</span><span class="osint-val"><span class="cat-badge cat-${t.category}">${catLabel(t.category)}</span></span>`;
-    html+=`<span class="osint-key">Menciones</span><span class="osint-val">×${t.mention_count}</span>`;
-    if(t.requires_api) html+=`<span class="osint-key">API Key</span><span class="osint-val" style="color:var(--orange)">Requiere API key${t.api_info?' — '+esc(t.api_info):''}</span>`;
-    html+=`</div>`;
-    if(t.description) html+=`<div style="margin-bottom:10px;font-size:12.5px;color:var(--text2);line-height:1.6">${esc(t.description)}</div>`;
-    if(t.use_cases&&t.use_cases.length){
-      html+=`<div style="margin-bottom:8px;"><div class="ai-section-title">Casos de uso</div><ul style="margin:4px 0 0 16px">`;
-      t.use_cases.forEach(u=>html+=`<li style="font-size:12px;color:var(--text2);margin-bottom:3px">${esc(u)}</li>`);
-      html+=`</ul></div>`;
-    }
-    html+=renderToolFicha(t);
-    if(t.notes&&t.notes.length){
-      html+=`<div style="margin-bottom:8px;"><div class="ai-section-title">Notas relacionadas (${t.notes.length})</div>`;
-      t.notes.forEach(n=>html+=`<div class="note-row" style="padding:4px 0" onclick="loadNote(${n.id});closeModal('toolModal')">
-        <span class="note-row-dot" style="color:${catColor(n.category)}"></span>${esc(n.title)}</div>`);
-      html+='</div>';
-    }
+
+    // 1. Cabecera: tipo, categoría, fases, API, favorita, editar y enlace
+    let html=`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+      <span class="tool-badge" style="color:${col};border-color:${col}">${FICHA_INTERFAZ[tt]}</span>
+      ${t.category?`<span class="cat-badge cat-${t.category}">${catLabel(t.category)}</span>`:''}
+      ${(f.fases||[]).filter(c=>c!==t.category).map(c=>`<span class="cat-badge cat-${c}" style="opacity:.7" title="También se usa en esta fase">${catLabel(c)}</span>`).join('')}
+      ${t.requires_api?`<span class="tool-badge" style="color:var(--orange);border-color:var(--orange)" title="${esc(t.api_info||'Requiere API key')}">API Key</span>`:''}
+      <div style="flex:1"></div>
+      <button class="tool-fav-btn${t.favorite?' on':''}" onclick="toggleToolFavorite(${t.id}).then(()=>openToolModal(${t.id}))" title="${t.favorite?'Quitar de favoritas':'Marcar como favorita'}">${t.favorite?'⭐':'☆'}</button>
+      <button class="enum-copy-btn" onclick="toggleToolEdit()">✎ Editar</button>
+    </div>
+    ${t.url?`<a href="${esc(t.url)}" target="_blank" class="tool-url" style="display:inline-block;margin-bottom:10px">↗ ${esc(t.url.replace(/^https?:\/\//,''))}</a>`:''}
+    <div id="toolView">`;
+
+    // 2. Qué es
+    const que=f.que_es||t.description;
+    if(que) html+=`<div style="font-size:12.5px;color:var(--text2);line-height:1.6;margin-bottom:12px">${esc(que)}</div>`;
+    if(!t.ficha) html+=`<div style="margin:0 0 12px;padding:10px 12px;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r2);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <span style="font-size:12px;color:var(--text3)">Sin ficha todavía: la IA añade instalación, uso, ruido y alternativas.</span>
+      <button class="btn-ai" id="fichaGenBtn" onclick="generateToolFicha(${t.id})">✦ Completar ficha con IA</button>
+    </div>`;
+
+    // 3. Casos de uso
+    if(t.use_cases&&t.use_cases.length) html+=sec('Casos de uso',`<ul style="margin:4px 0 0 16px">${li(t.use_cases)}</ul>`);
+
+    // 4. Comandos (terminal) o Cómo se usa (aplicación / web)
+    if(f.uso&&f.uso.length) html+=sec('Cómo se usa',`<ol style="margin:4px 0 0 18px">${li(f.uso)}</ol>`);
     if(t.commands&&t.commands.length){
-      html+=`<div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      html+=`<div style="margin-bottom:12px"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div class="ai-section-title">Comandos (${t.commands.length})</div>
         <button class="enum-copy-btn" onclick='goToToolCommands(${jarg(t.name)})' title="Abrir el módulo Comandos filtrado por esta herramienta">Ver en Comandos →</button>
       </div>`;
       t.commands.slice(0,10).forEach(c=>html+=`<div class="cmd-entry" style="cursor:default">
         <div class="cmd-entry-cmd">${esc(c.command)}</div>
         ${c.description?`<div class="cmd-entry-desc">${esc(c.description)}</div>`:''}
-        <div class="cmd-entry-foot">${(c.flags||[]).map(f=>`<span class="flag-tag">${esc(f)}</span>`).join('')}</div>
+        <div class="cmd-entry-foot">${(c.flags||[]).map(fl=>`<span class="flag-tag">${esc(fl)}</span>`).join('')}</div>
       </div>`);
       html+='</div>';
     }
 
-    // Formulario de edición (URL, categoría, tipo, API, descripción) + borrar
-    const _catOpts=['reconocimiento','enumeracion','explotacion','post-explotacion','web-hacking','osint','forense','malware']
-      .map(c=>`<option value="${c}" ${t.category===c?'selected':''}>${catLabel(c)}</option>`).join('');
-    html+=`<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
-      <div class="ai-section-title" style="margin-bottom:6px">Editar</div>
-      <input id="toolEditUrl" type="text" value="${esc(t.url||'')}" placeholder="URL https://..." style="width:100%;background:var(--bg3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r);padding:5px 8px;font-size:11px;outline:none;font-family:var(--mono);margin-bottom:6px">
-      <div style="display:flex;gap:8px;margin-bottom:6px">
-        <select id="toolEditCat" class="sel" style="flex:1"><option value="">— sin categoría —</option>${_catOpts}</select>
-        <select id="toolEditType" class="sel" style="flex:1">${Object.entries(FICHA_INTERFAZ).map(([v,l])=>`<option value="${v}" ${toolType(t)===v?'selected':''}>${l}</option>`).join('')}</select>
+    // 5. Instalación, ruido y alternativas
+    if(f.instalacion) html+=sec('Instalación',`<div class="enum-cmd-row"><div class="enum-cmd-code" style="white-space:pre-wrap;word-break:break-word">${esc(f.instalacion)}</div><button class="enum-copy-btn" onclick='enumCopy(this,${jarg(f.instalacion)})'>⎘</button></div>`);
+    if(f.ruido) html+=`<div style="font-size:12px;color:var(--text2);margin-bottom:6px"><span class="ai-section-title" style="display:inline;margin-right:6px">Ruido</span><b style="color:${FICHA_RUIDO[f.ruido]||'var(--text2)'}">${esc(f.ruido)}</b>${f.ruido_nota?' — '+esc(f.ruido_nota):''}</div>`;
+    if(f.alternativas&&f.alternativas.length) html+=`<div style="font-size:12px;color:var(--text2);margin-bottom:12px"><span class="ai-section-title" style="display:inline;margin-right:6px">Alternativas</span>${f.alternativas.map(esc).join(' · ')}</div>`;
+
+    // 6. Notas relacionadas
+    if(t.notes&&t.notes.length){
+      html+=`<div style="margin-bottom:12px"><div class="ai-section-title">Notas relacionadas (${t.notes.length})</div>`;
+      t.notes.forEach(n=>html+=`<div class="note-row" style="padding:4px 0" onclick="loadNote(${n.id});closeModal('toolModal')">
+        <span class="note-row-dot" style="color:${catColor(n.category)}"></span>${esc(n.title)}</div>`);
+      html+='</div>';
+    }
+
+    // 7. Pie: origen de la ficha y regenerar
+    const fecha=f.fecha?new Date(f.fecha+'Z').toLocaleDateString('es-ES'):'';
+    html+=`<div style="display:flex;align-items:center;gap:8px;padding-top:8px;border-top:1px solid var(--border);font-size:10px;color:var(--text3);font-family:var(--mono)">
+      <span>×${t.mention_count} mención${t.mention_count!==1?'es':''}${t.ficha?` · ficha ${f.origen==='editado'?'editada a mano':'generada por IA'}${fecha?' · '+fecha:''}`:''}</span>
+      <div style="flex:1"></div>
+      ${t.ficha?`<button class="enum-copy-btn" id="fichaGenBtn" onclick="generateToolFicha(${t.id},true)" title="Volver a generar con IA">↻ Regenerar ficha</button>`:''}
+    </div></div>`;
+
+    // Formulario único de edición (oculto hasta pulsar ✎ Editar)
+    const inp='width:100%;background:var(--bg3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r);padding:5px 8px;font-size:12px;margin-bottom:8px;font-family:inherit;outline:none;';
+    const lab=txt=>`<label style="display:block;font-size:10px;color:var(--text3);margin-bottom:2px;letter-spacing:0;text-transform:none">${txt}</label>`;
+    const catOpts=CATEGORIES_LIST.map(c=>`<option value="${c}" ${t.category===c?'selected':''}>${catLabel(c)}</option>`).join('');
+    html+=`<div id="toolEdit" style="display:none">
+      ${lab('URL')}<input id="teUrl" type="text" value="${esc(t.url||'')}" placeholder="https://..." style="${inp}">
+      <div style="display:flex;gap:8px">
+        <div style="flex:1">${lab('Categoría')}<select id="teCat" class="sel" style="width:100%;margin-bottom:8px"><option value="">— sin categoría —</option>${catOpts}</select></div>
+        <div style="flex:1">${lab('Tipo')}<select id="teType" class="sel" style="width:100%;margin-bottom:8px">${Object.entries(FICHA_INTERFAZ).map(([v,l])=>`<option value="${v}" ${tt===v?'selected':''}>${l}</option>`).join('')}</select></div>
       </div>
-      <label style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text2);margin-bottom:6px;cursor:pointer;letter-spacing:0;text-transform:none;"><input type="checkbox" id="toolEditApi" ${t.requires_api?'checked':''} style="width:auto;flex-shrink:0;margin:0;"> Requiere API key</label>
-      <textarea id="toolEditDesc" placeholder="Descripción..." style="width:100%;background:var(--bg3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r);padding:5px 8px;font-size:11px;outline:none;font-family:var(--mono);min-height:60px;resize:vertical">${esc(t.description||'')}</textarea>
-      <div style="display:flex;gap:8px;margin-top:8px;justify-content:space-between">
-        <button class="btn-danger" onclick='deleteTool(${t.id},${jarg(t.name)})'>🗑 Borrar</button>
-        <button class="btn-green" onclick="updateTool(${t.id})">Guardar cambios</button>
+      <label style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text2);margin-bottom:8px;cursor:pointer;letter-spacing:0;text-transform:none"><input type="checkbox" id="teApi" ${t.requires_api?'checked':''} style="width:auto">Requiere API key</label>
+      ${lab('Qué es')}<textarea id="teQue" rows="3" style="${inp}">${esc(que||'')}</textarea>
+      ${lab('Casos de uso (uno por línea)')}<textarea id="teUsos" rows="4" style="${inp}">${esc((t.use_cases||[]).join('\n'))}</textarea>
+      ${lab('Cómo se usa — pasos para aplicaciones y webs (uno por línea)')}<textarea id="teUso" rows="4" style="${inp}">${esc((f.uso||[]).join('\n'))}</textarea>
+      ${lab('Instalación')}<input id="teInst" type="text" value="${esc(f.instalacion||'')}" style="${inp}">
+      <div style="display:flex;gap:8px">
+        <div style="width:110px">${lab('Ruido')}<select id="teRuido" class="sel" style="width:100%;margin-bottom:8px">${['','bajo','medio','alto'].map(r=>`<option value="${r}" ${(f.ruido||'')===r?'selected':''}>${r||'—'}</option>`).join('')}</select></div>
+        <div style="flex:1">${lab('Por qué')}<input id="teRuidoNota" type="text" value="${esc(f.ruido_nota||'')}" style="${inp}"></div>
+      </div>
+      ${lab('Alternativas (separadas por comas)')}<input id="teAlt" type="text" value="${esc((f.alternativas||[]).join(', '))}" style="${inp}">
+      <div style="display:flex;gap:8px;justify-content:space-between;margin-top:4px">
+        <button class="btn-danger" onclick='deleteTool(${t.id},${jarg(t.name)})'>🗑 Borrar herramienta</button>
+        <div style="display:flex;gap:8px">
+          <button class="btn-outline" onclick="toggleToolEdit()">Cancelar</button>
+          <button class="btn-green" onclick="saveTool(${t.id})">Guardar</button>
+        </div>
       </div>
     </div>`;
 
@@ -2844,20 +2887,54 @@ async function openToolModal(id){
   }catch(e){setStatus('Error cargando herramienta: '+e.message,'error');}
 }
 
-async function updateTool(id){
-  const url=document.getElementById('toolEditUrl').value.trim();
-  const desc=document.getElementById('toolEditDesc').value.trim();
+const CATEGORIES_LIST=['reconocimiento','enumeracion','explotacion','post-explotacion','web-hacking','osint','forense','malware'];
+
+function toggleToolEdit(){
+  const ed=document.getElementById('toolEdit'), vw=document.getElementById('toolView');
+  const show=ed.style.display==='none';
+  ed.style.display=show?'block':'none';
+  vw.style.display=show?'none':'block';
+}
+
+async function saveTool(id){
+  const t=S.tools.find(x=>x.id===id)||{};
+  const v=i=>document.getElementById(i).value.trim();
+  const lines=s=>s.split('\n').map(x=>x.trim()).filter(Boolean);
+  const tipo=v('teType'), que=v('teQue');
+  const body={
+    url:v('teUrl'), category:v('teCat'), tool_type:tipo, description:que,
+    requires_api:document.getElementById('teApi').checked,
+    use_cases:lines(v('teUsos')),
+  };
+  const fichaFields={
+    instalacion:v('teInst'), uso:lines(v('teUso')), ruido:v('teRuido')||null,
+    ruido_nota:v('teRuidoNota'), alternativas:v('teAlt').split(',').map(s=>s.trim()).filter(Boolean),
+  };
+  // Solo se crea ficha a mano si ya existía o si se ha rellenado algo de ella
+  const anyFicha=fichaFields.instalacion||fichaFields.uso.length||fichaFields.ruido||fichaFields.alternativas.length;
+  if(t.ficha||anyFicha) body.ficha={comandos:[],fases:[],...(t.ficha||{}),...fichaFields,que_es:que,interfaz:tipo,origen:'editado'};
   try{
-    await API.put('/api/tools/'+id,{
-      url, description:desc,
-      category:document.getElementById('toolEditCat').value,   // "" limpia la categoría
-      tool_type:document.getElementById('toolEditType').value,
-      requires_api:document.getElementById('toolEditApi').checked,
-    });
+    await API.put('/api/tools/'+id,body);
     await loadAll();
-    closeModal('toolModal');
-    setStatus('Herramienta actualizada');
-  }catch(e){setStatus('Error: '+e.message,'error');}
+    await openToolModal(id);
+    setStatus('Herramienta guardada');
+  }catch(e){ setStatus('Error guardando: '+apiErrMsg(e),'error'); }
+}
+
+async function generateToolFicha(id,regen){
+  if(regen&&!confirm('¿Volver a generar la ficha con IA? Se sustituirá la actual y los comandos que puso la IA antes (los tuyos no se tocan).')) return;
+  const btn=document.getElementById('fichaGenBtn');
+  if(btn){ btn.disabled=true; btn.textContent='✦ Generando ficha…'; }
+  setStatus('Generando ficha con IA…');
+  try{
+    const r=await API.post('/api/tools/'+id+'/ficha',{});
+    await loadAll();
+    await openToolModal(id);
+    setStatus('Ficha generada'+(r.commands_added?' — '+r.commands_added+' comandos añadidos a Comandos':''));
+  }catch(e){
+    setStatus('Error generando la ficha: '+apiErrMsg(e),'error');
+    if(btn){ btn.disabled=false; btn.textContent=regen?'↻ Regenerar ficha':'✦ Completar ficha con IA'; }
+  }
 }
 
 // Favoritas: el backend las devuelve primero, así que salen arriba en la cuadrícula
@@ -2880,98 +2957,6 @@ function toolType(t){ return FICHA_INTERFAZ[t.tool_type]?t.tool_type:'terminal';
 const FICHA_RUIDO={bajo:'var(--green)',medio:'var(--orange)',alto:'var(--red)'};
 function apiErrMsg(e){
   try{ return JSON.parse(e.message).detail||e.message; }catch(_){ return e.message; }
-}
-function renderToolFicha(t){
-  const f=t.ficha;
-  const box='margin:10px 0;padding:10px 12px;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--r2);';
-  if(!f){
-    return `<div style="${box}display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-      <span style="font-size:12px;color:var(--text3)">Sin ficha ampliada todavía.</span>
-      <button class="btn-ai" id="fichaGenBtn" onclick="generateToolFicha(${t.id})">✦ Completar ficha con IA</button>
-    </div>`;
-  }
-  const fecha=f.fecha?new Date(f.fecha+'Z').toLocaleDateString('es-ES'):'';
-  const origen=f.origen==='editado'?'Editada a mano':'Generada por IA';
-  let h=`<div style="${box}">
-    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">
-      <div class="ai-section-title" style="margin:0">Ficha</div>
-      <span class="tool-badge" style="color:var(--cyan);border-color:var(--cyan)">${FICHA_INTERFAZ[f.interfaz]||esc(f.interfaz||'')}</span>
-      <span style="font-size:10px;color:var(--text3);font-family:var(--mono)">${origen}${fecha?' · '+fecha:''}</span>
-      <div style="flex:1"></div>
-      <button class="enum-copy-btn" onclick="toggleFichaEdit()">✎ Editar</button>
-      <button class="enum-copy-btn" id="fichaGenBtn" onclick="generateToolFicha(${t.id},true)" title="Volver a generar con IA">↻ Regenerar</button>
-    </div>
-    <div id="fichaView">`;
-  if(f.que_es) h+=`<div style="font-size:12.5px;color:var(--text2);line-height:1.6;margin-bottom:8px">${esc(f.que_es)}</div>`;
-  if(f.fases&&f.fases.length) h+=`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px">${f.fases.map(c=>`<span class="cat-badge cat-${c}">${catLabel(c)}</span>`).join('')}</div>`;
-  if(f.instalacion) h+=`<div class="ai-section-title">Instalación</div>
-    <div class="enum-cmd-row" style="margin-bottom:8px"><div class="enum-cmd-code" style="white-space:pre-wrap;word-break:break-word">${esc(f.instalacion)}</div><button class="enum-copy-btn" onclick='enumCopy(this,${jarg(f.instalacion)})'>⎘</button></div>`;
-  if(f.uso&&f.uso.length) h+=`<div class="ai-section-title">Cómo se usa</div>
-    <ol style="margin:4px 0 8px 18px">${f.uso.map(u=>`<li style="font-size:12px;color:var(--text2);margin-bottom:3px">${esc(u)}</li>`).join('')}</ol>`;
-  if(f.interfaz==='terminal'&&f.comandos&&f.comandos.length) h+=`<div style="font-size:11px;color:var(--text3);margin-bottom:8px">${f.comandos.length} comandos generados — guardados en el módulo Comandos (abajo).</div>`;
-  if(f.ruido) h+=`<div style="font-size:12px;color:var(--text2);margin-bottom:6px"><span class="ai-section-title" style="display:inline;margin-right:6px">Ruido</span><b style="color:${FICHA_RUIDO[f.ruido]||'var(--text2)'}">${esc(f.ruido)}</b>${f.ruido_nota?' — '+esc(f.ruido_nota):''}</div>`;
-  if(f.alternativas&&f.alternativas.length) h+=`<div style="font-size:12px;color:var(--text2)"><span class="ai-section-title" style="display:inline;margin-right:6px">Alternativas</span>${f.alternativas.map(esc).join(' · ')}</div>`;
-  h+=`</div>`;
-  // Formulario de edición de la ficha (oculto hasta pulsar ✎ Editar)
-  const ta='width:100%;background:var(--bg3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r);padding:5px 8px;font-size:12px;margin-bottom:6px;font-family:inherit;';
-  h+=`<div id="fichaEdit" style="display:none">
-    <label style="font-size:10px;color:var(--text3)">Qué es</label>
-    <textarea id="fichaEdQue" rows="3" style="${ta}">${esc(f.que_es||'')}</textarea>
-    <label style="font-size:10px;color:var(--text3)">Instalación</label>
-    <input id="fichaEdInst" type="text" value="${esc(f.instalacion||'')}" style="${ta}">
-    ${f.interfaz!=='terminal'?`<label style="font-size:10px;color:var(--text3)">Cómo se usa (un paso por línea)</label>
-    <textarea id="fichaEdUso" rows="5" style="${ta}">${esc((f.uso||[]).join('\n'))}</textarea>`:''}
-    <label style="font-size:10px;color:var(--text3)">Nota de ruido</label>
-    <input id="fichaEdRuido" type="text" value="${esc(f.ruido_nota||'')}" style="${ta}">
-    <label style="font-size:10px;color:var(--text3)">Alternativas (separadas por comas)</label>
-    <input id="fichaEdAlt" type="text" value="${esc((f.alternativas||[]).join(', '))}" style="${ta}">
-    <div style="display:flex;gap:8px;justify-content:flex-end">
-      <button class="btn-outline" onclick="toggleFichaEdit()">Cancelar</button>
-      <button class="btn-green" onclick="saveToolFicha(${t.id})">Guardar ficha</button>
-    </div>
-  </div></div>`;
-  return h;
-}
-function toggleFichaEdit(){
-  const ed=document.getElementById('fichaEdit'), vw=document.getElementById('fichaView');
-  const show=ed.style.display==='none';
-  ed.style.display=show?'block':'none';
-  vw.style.display=show?'none':'block';
-}
-async function generateToolFicha(id,regen){
-  if(regen&&!confirm('¿Volver a generar la ficha con IA? Se sustituirá la actual y los comandos que puso la IA antes (los tuyos no se tocan).')) return;
-  const btn=document.getElementById('fichaGenBtn');
-  if(btn){ btn.disabled=true; btn.textContent='✦ Generando ficha…'; }
-  setStatus('Generando ficha con IA…');
-  try{
-    const r=await API.post('/api/tools/'+id+'/ficha',{});
-    await loadAll();
-    await openToolModal(id);
-    setStatus('Ficha generada'+(r.commands_added?' — '+r.commands_added+' comandos añadidos a Comandos':''));
-  }catch(e){
-    setStatus('Error generando la ficha: '+apiErrMsg(e),'error');
-    if(btn){ btn.disabled=false; btn.textContent=regen?'↻ Regenerar':'✦ Completar ficha con IA'; }
-  }
-}
-async function saveToolFicha(id){
-  const t=S.tools.find(x=>x.id===id);
-  if(!t||!t.ficha) return;
-  const lines=v=>v.split('\n').map(s=>s.trim()).filter(Boolean);
-  const f={...t.ficha,
-    que_es:document.getElementById('fichaEdQue').value.trim(),
-    instalacion:document.getElementById('fichaEdInst').value.trim(),
-    ruido_nota:document.getElementById('fichaEdRuido').value.trim(),
-    alternativas:document.getElementById('fichaEdAlt').value.split(',').map(s=>s.trim()).filter(Boolean),
-    origen:'editado',
-  };
-  const uso=document.getElementById('fichaEdUso');
-  if(uso) f.uso=lines(uso.value);
-  try{
-    await API.put('/api/tools/'+id,{ficha:f});
-    await loadAll();
-    await openToolModal(id);
-    setStatus('Ficha guardada');
-  }catch(e){ setStatus('Error guardando la ficha: '+apiErrMsg(e),'error'); }
 }
 function goToToolCommands(name){
   closeModal('toolModal');

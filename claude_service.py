@@ -422,7 +422,8 @@ FICHA_INTERFACES = ("terminal", "aplicacion", "web")
 
 
 def generate_tool_ficha(name: str, description: str | None, category: str | None,
-                        url: str | None, existing_commands: list[str]) -> dict:
+                        url: str | None, existing_commands: list[str],
+                        existing_use_cases: list[str] | None = None) -> dict:
     """Genera la ficha ampliada de una herramienta.
 
     Las de terminal llevan comandos (que luego se guardan en el módulo Comandos);
@@ -430,15 +431,20 @@ def generate_tool_ficha(name: str, description: str | None, category: str | None
     Lanza ValueError si la respuesta no es un JSON válido.
     """
     ya = "\n".join(f"- {c}" for c in existing_commands[:30]) or "(ninguno)"
+    usos = "\n".join(f"- {u}" for u in (existing_use_cases or [])[:15]) or "(ninguno)"
     prompt = f"""Eres un pentester experto. Escribe la ficha de la herramienta de ciberseguridad «{name}».
 Datos que ya tenemos (pueden estar incompletos): descripción: {description or "-"}; categoría: {category or "-"}; URL: {url or "-"}.
 Comandos que el usuario ya tiene guardados de esta herramienta (no los repitas):
 {ya}
+Casos de uso que ya tiene apuntados (no los repitas ni los reformules):
+{usos}
 
 Responde SOLO con un JSON válido, sin texto alrededor, con esta forma:
 {{
   "interfaz": "terminal" | "aplicacion" | "web",
   "que_es": "<qué es y para qué sirve, máximo 2 frases>",
+  "casos_uso": ["<situación concreta en la que se usa, máximo 10 palabras>"],
+  "requiere_api": true | false,
   "fases": ["<fases del pentest donde se usa, de: reconocimiento, enumeracion, explotacion, post-explotacion, web-hacking, osint, forense, malware>"],
   "instalacion": "<una línea: comando de instalación en Kali/Linux, o dónde descargarla o acceder>",
   "comandos": [{{"command": "<comando exacto>", "description": "<qué hace, una frase>", "os": "linux" | "windows" | "powershell" | "both"}}],
@@ -453,6 +459,8 @@ Reglas:
 - Si es "terminal": entre 4 y 6 comandos reales y útiles, de lo básico a lo avanzado, con marcadores como TARGET, IP, PUERTO, URL o WORDLIST. "uso" vacío.
 - Si es "aplicacion" o "web": "comandos" vacío y "uso" con 3 a 5 pasos de máximo 12 palabras cada uno.
 - No inventes opciones ni flags: si dudas de uno, no lo pongas.
+- "casos_uso": entre 0 y 4, solo los que aporten algo nuevo respecto a los ya apuntados; son PARA QUÉ sirve, no pasos de uso.
+- "requiere_api": true solo si necesita una API key para su función principal.
 - Máximo 3 alternativas. Todo en español."""
     raw = _call_claude(prompt, max_tokens=1500).strip()
     if raw.startswith("```"):
@@ -477,6 +485,8 @@ Reglas:
     return {
         "interfaz": interfaz,
         "que_es": (data.get("que_es") or "").strip(),
+        "casos_uso": [str(u).strip() for u in (data.get("casos_uso") or []) if str(u).strip()][:4],
+        "requiere_api": data.get("requiere_api") is True,
         "fases": [f for f in (data.get("fases") or []) if f in CATEGORIES],
         "instalacion": (data.get("instalacion") or "").strip(),
         "comandos": comandos,

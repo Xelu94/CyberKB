@@ -44,7 +44,7 @@ def update_tool(tool_id: int, data: ToolUpdate, db: Session = Depends(get_db)):
     if data.category is not None:
         t.category = data.category
     if data.use_cases is not None:
-        t.use_cases = json.dumps(data.use_cases)
+        t.use_cases = json.dumps(data.use_cases, ensure_ascii=False)
     if data.requires_api is not None:
         t.requires_api = data.requires_api
     if data.api_info is not None:
@@ -119,7 +119,8 @@ def generate_ficha(tool_id: int, db: Session = Depends(get_db)):
     existing = [c for c in all_cmds if c not in previos_ia]
     try:
         ficha = ai.generate_tool_ficha(
-            t.name, t.description, t.category, t.url, [c.command for c in existing]
+            t.name, t.description, t.category, t.url, [c.command for c in existing],
+            json.loads(t.use_cases or "[]"),
         )
     except ValueError as e:
         raise HTTPException(502, str(e))
@@ -127,8 +128,20 @@ def generate_ficha(tool_id: int, db: Session = Depends(get_db)):
         raise HTTPException(502, f"Error llamando a la IA: {e}")
 
     ficha["fecha"] = datetime.utcnow().isoformat(timespec="seconds")
-    t.ficha = json.dumps(ficha, ensure_ascii=False)
     t.tool_type = ai.normalize_tool_type(t.name, ficha.get("interfaz"))
+    # Casos de uso: se añaden a los que vienen de las notas, sin repetir
+    usos = json.loads(t.use_cases or "[]")
+    vistos = {u.strip().lower() for u in usos}
+    for u in ficha.pop("casos_uso", []):
+        if u.lower() not in vistos:
+            usos.append(u)
+            vistos.add(u.lower())
+    t.use_cases = json.dumps(usos, ensure_ascii=False)
+    if ficha.pop("requiere_api", False):
+        t.requires_api = True
+    if not t.category and ficha["fases"]:
+        t.category = ficha["fases"][0]
+    t.ficha = json.dumps(ficha, ensure_ascii=False)
     for c in previos_ia:
         db.delete(c)
 
