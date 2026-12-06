@@ -19,6 +19,14 @@ tool_note = Table(
     Column("note_id", Integer, ForeignKey("notes.id")),
 )
 
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    username = Column(String(50), nullable=False, unique=True)
+    password_hash = Column(String(255), nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 class Note(Base):
     __tablename__ = "notes"

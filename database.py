@@ -37,6 +37,6 @@ def get_db():
 
 
 def init_db():
-    from models import Note, Command, Tool, CVE, OsintResult  # noqa: F401
+    from models import Note, Command, Tool, CVE, OsintResult, User  # noqa: F401
     (RUNTIME_DIR / "data").mkdir(exist_ok=True)
     Base.metadata.create_all(bind=engine)

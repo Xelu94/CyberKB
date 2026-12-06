@@ -8,8 +8,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from database import get_db, init_db, engine
-from models import Note, Command, Tool, CVE
+from models import Note, Command, Tool, CVE, User
+from starlette.middleware.sessions import SessionMiddleware 
 
+from layers.auth import get_current_user
+from layers.routers.auth import router as auth_router
 
 # ─── Cadena de agentes del Editor (Escritor -> Agrupador -> Agente-BBDD -> Obsi) ─
 # Sus carpetas se anaden a sys.path ANTES de importar los routers de capas, porque
@@ -40,6 +43,7 @@ from layers.routers.mitre import router as mitre_router
 from layers.routers.graph import router as graph_router
 from layers.routers.audits import router as audits_router
 from layers.routers.forensic import router as forensic_router
+
 
 
 # # ─── Path resolution (works both as script and PyInstaller exe) ───────────────
@@ -421,7 +425,21 @@ async def lifespan(app: FastAPI):
     yield
 
 
+secret = os.getenv("AUTH_SECRET_KEY")
+if not secret:
+    raise RuntimeError("Falta AUTH_SECRET_KEY en el archivo .env")
+
+
 app = FastAPI(title="CyberKB v3", version="3.0.0", lifespan=lifespan)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=secret,
+    session_cookie="cyberkb_session",
+    max_age=60 * 60 * 8,
+    same_site="lax",
+    https_only=os.getenv("COOKIE_SECURE", "false").lower() == "true",
+)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -439,7 +457,7 @@ def root():
 
 # ─── Stats ─────────────────────────────────────────────────────────────────────
 
-@app.get("/api/stats")
+@app.get("/api/stats", dependencies=[Depends(get_current_user)])
 def get_stats(db: Session = Depends(get_db)):
     from sqlalchemy import func
     cats = db.query(Note.category, func.count(Note.id)).group_by(Note.category).all()
@@ -451,66 +469,90 @@ def get_stats(db: Session = Depends(get_db)):
         "categories": {c: n for c, n in cats},
     }
 
+app.include_router(auth_router, prefix="/api/auth")
+
+protected_routers = (
+    notes_router,
+    analyze_router,
+    chat_router,
+    settings_router,
+    tools_router,
+    commands_router,
+    cves_router,
+    mitre_router,
+    graph_router,
+    audits_router,
+    forensic_router,
+    osint_router,
+    cinefilo_router,
+    escritor_router,
+    agrupador_router,
+    bbdd_router,
+    obsi_router,
+)
+
+for router in protected_routers:
+    app.include_router(router, dependencies=[Depends(get_current_user)])
 
 # ─── Notes ─────────────────────────────────────────────────────────────────────
 
-app.include_router(notes_router)
+# app.include_router(notes_router)
 
 # ─── Analyze & Upload ──────────────────────────────────────────────────────────
 
-app.include_router(analyze_router)
+# app.include_router(analyze_router)
 
 # ─── Tools ─────────────────────────────────────────────────────────────────────
 
-app.include_router(tools_router)
+# app.include_router(tools_router)
 
 # ─── Commands ──────────────────────────────────────────────────────────────────
 # ─── Commands OS filter ────────────────────────────────────────────────────────
 
-app.include_router(commands_router)
+# app.include_router(commands_router)
 
 # ─── Graph Entities ────────────────────────────────────────────────────────────
 
-app.include_router(graph_router)
+# app.include_router(graph_router)
 
 # ─── CVEs ──────────────────────────────────────────────────────────────────────
 
-app.include_router(cves_router)
+# app.include_router(cves_router)
 
 # ─── Chat ──────────────────────────────────────────────────────────────────────
 # ─── Search ────────────────────────────────────────────────────────────────────
 # ─── Export / Import ──────────────────────────────────────────────────────────
 
-app.include_router(chat_router)
+# app.include_router(chat_router)
 
 # ─── OSINT ─────────────────────────────────────────────────────────────────────
 
-app.include_router(osint_router)
+# app.include_router(osint_router)
 
 # ─── Settings (API Keys) ──────────────────────────────────────────────────────
 
-app.include_router(settings_router)
+# app.include_router(settings_router)
 
 # ─── Run ───────────────────────────────────────────────────────────────────────
 
 # ─── Audit Progress ────────────────────────────────────────────────────────────
 
-app.include_router(audits_router)
+# app.include_router(audits_router)
 
 # ─── MITRE ATT&CK ─────────────────────────────────────────────────────────────
 
-app.include_router(mitre_router)
+# app.include_router(mitre_router)
 
 # ─── Forensic Mode ────────────────────────────────────────────────────────────
 
-app.include_router(forensic_router)
+# app.include_router(forensic_router)
 
 # Routers de la cadena de agentes del Editor (los usan /api/upload y /api/analyze)
-app.include_router(cinefilo_router)
-app.include_router(escritor_router)
-app.include_router(agrupador_router)
-app.include_router(bbdd_router)
-app.include_router(obsi_router)
+# app.include_router(cinefilo_router)
+# app.include_router(escritor_router)
+# app.include_router(agrupador_router)
+# app.include_router(bbdd_router)
+# app.include_router(obsi_router)
 
 if __name__ == "__main__":
     import multiprocessing

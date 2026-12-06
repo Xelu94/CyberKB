@@ -479,9 +479,176 @@ tr.svc-open-row td{background:rgba(0,170,255,.08);}
 .audit-cmd::after{content:'copy';position:absolute;right:8px;top:5px;font-size:9px;color:var(--text3);}
 .audit-sev{padding:1px 7px;border-radius:10px;font-size:9px;font-family:var(--mono);margin-left:auto;flex-shrink:0;}
 @media(max-width:900px){.chat-panel{display:none;}.sidebar{width:185px;}}
+
+/* index.html: añade al final del bloque <style> */
+.auth-screen[hidden],
+[hidden] {
+  display: none !important;
+}
+
+.auth-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--bg);
+}
+
+.auth-card {
+  width: min(100%, 390px);
+  padding: 28px;
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  border-radius: var(--r2);
+  box-shadow: 0 0 32px rgba(0, 255, 136, .08);
+}
+
+.auth-logo {
+  margin-bottom: 22px;
+  cursor: default;
+}
+
+.auth-card h1 {
+  margin-bottom: 20px;
+  color: var(--text);
+  font-size: 20px;
+}
+
+.auth-card label {
+  display: block;
+  margin: 14px 0 6px;
+  color: var(--text2);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.auth-card input {
+  width: 100%;
+  padding: 10px;
+  color: var(--text);
+  background: var(--bg3);
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+  outline: none;
+  font-family: var(--mono);
+}
+
+.auth-card input:focus {
+  border-color: var(--green);
+}
+
+.auth-submit,
+.auth-toggle {
+  width: 100%;
+  margin-top: 14px;
+  padding: 10px;
+}
+
+.auth-error {
+  min-height: 18px;
+  margin-top: 12px;
+  color: var(--red);
+  font-size: 12px;
+}
+
+.auth-card-danger {
+  border-color: rgba(255, 51, 68, .55);
+  box-shadow: 0 0 32px rgba(255, 51, 68, .08);
+}
+
+.auth-danger-message {
+  color: var(--text2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.auth-danger-message strong {
+  color: var(--red);
+  font-family: var(--mono);
+}
+
+.auth-danger-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.auth-danger-actions button {
+  flex: 1;
+  padding: 10px;
+}
+
+.auth-danger-actions .btn-danger:disabled,
+.auth-danger-actions .btn-outline:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
 </style>
 </head>
 <body>
+
+<section id="authScreen" class="auth-screen" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <div class="auth-card">
+    <div class="logo auth-logo">⬡ CYBER<span>KB</span></div>
+    <h1 id="authTitle">Iniciar sesión</h1>
+
+    <form id="authForm">
+      <label for="authUsername">Usuario</label>
+      <input id="authUsername" name="username" type="text"
+             minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]+"
+             autocomplete="username" required>
+
+      <label for="authPassword">Contraseña</label>
+      <input id="authPassword" name="password" type="password"
+             minlength="8" maxlength="128" autocomplete="current-password"
+             required>
+
+      <p id="authError" class="auth-error" role="alert" aria-live="polite"></p>
+
+      <button id="authSubmit" class="btn-green auth-submit" type="submit">
+        Iniciar sesión
+      </button>
+    </form>
+
+    <button id="authModeToggle" class="btn-outline auth-toggle" type="button">
+      ¿No tienes cuenta? Regístrate
+    </button>
+  </div>
+</section>
+
+<section id="deleteAccountScreen" class="auth-screen" hidden
+         role="dialog" aria-modal="true" aria-labelledby="deleteAccountTitle">
+  <div class="auth-card auth-card-danger">
+    <div class="logo auth-logo">⬡ CYBER<span>KB</span></div>
+
+    <h1 id="deleteAccountTitle">Eliminar cuenta</h1>
+
+    <p class="auth-danger-message">
+      Esta acción es permanente. Introduce tu contraseña para confirmar la
+      eliminación de la cuenta <strong id="deleteAccountUsername"></strong>.
+    </p>
+
+    <form id="deleteAccountForm">
+      <label for="deleteAccountPassword">Contraseña actual</label>
+      <input id="deleteAccountPassword" name="password" type="password"
+             maxlength="128" autocomplete="current-password" required>
+
+      <p id="deleteAccountError" class="auth-error"
+         role="alert" aria-live="polite"></p>
+
+      <div class="auth-danger-actions">
+        <button id="deleteAccountSubmit" class="btn-danger" type="submit">
+          Eliminar cuenta
+        </button>
+        <button id="deleteAccountCancel" class="btn-outline" type="button">
+          Cancelar
+        </button>
+      </div>
+    </form>
+  </div>
+</section>
 
 <!-- TOPBAR -->
 <div class="topbar">
@@ -491,6 +658,7 @@ tr.svc-open-row td{background:rgba(0,170,255,.08);}
   <div class="stat-pill"><b id="stCmds">0</b> cmds</div>
   <div class="stat-pill"><b id="stCVEs">0</b> CVEs</div>
   <div class="flex1"></div>
+  <span id="authUserLabel" class="stat-pill" hidden></span>
   <button class="tb-btn-api" onclick="openSettingsModal()" title="Configurar API Keys">🔑 API Keys</button>
   <div class="flex1"></div>
   <button class="tb-btn" onclick="openUploadModal()">⊕ Subir doc</button>
@@ -502,6 +670,12 @@ tr.svc-open-row td{background:rgba(0,170,255,.08);}
 <div class="layout">
 <!-- SIDEBAR -->
 <div class="sidebar">
+  <button id="authLogout" class="tb-btn" type="button" hidden>
+    Cerrar sesión
+  </button>
+  <button id="authDelete" class="tb-btn" type="button" hidden>
+    Eliminar cuenta
+  </button>
   <div class="sb-search"><input id="sbSearch" type="text" placeholder="/ buscar..." oninput="doSearch()" autocomplete="off"></div>
   <div class="sb-nav">
     <button class="sb-nav-btn active" onclick="sbTab('cats')" id="sbt-cats">CATS</button>
@@ -2032,29 +2206,210 @@ const S = {
 // ─── API ──────────────────────────────────────────────────────────────────────
 const API = {
   base: '',
-  async get(path){
-    const r=await fetch(this.base+path);
-    if(!r.ok) throw new Error(await r.text());
-    return r.json();
+
+  async request(path, options = {}) {
+    const response = await fetch(this.base + path, {
+      credentials: 'same-origin',
+      ...options,
+    });
+
+    if (!response.ok) {
+      const raw = await response.text();
+      let message = raw || `Error HTTP ${response.status}`;
+
+      try {
+        const payload = JSON.parse(raw);
+        message = typeof payload.detail === 'string'
+          ? payload.detail
+          : JSON.stringify(payload.detail ?? payload);
+      } catch {
+        // La respuesta no era JSON; se usa el texto HTTP.
+      }
+
+      const error = new Error(message);
+      error.status = response.status;
+
+      if (response.status === 401 && !path.startsWith('/api/auth/')) {
+        showAuthScreen('La sesión ha caducado. Inicia sesión de nuevo.');
+      }
+
+      throw error;
+    }
+
+    if (response.status === 204) return null;
+    return response.json();
   },
-  async post(path,data){
-    const r=await fetch(this.base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-    if(!r.ok) throw new Error(await r.text());
-    return r.json();
+
+  get(path) {
+    return this.request(path);
   },
-  async put(path,data){
-    const r=await fetch(this.base+path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-    if(!r.ok) throw new Error(await r.text());
-    return r.json();
+
+  post(path, data) {
+    return this.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
   },
-  async del(path){
-    const r=await fetch(this.base+path,{method:'DELETE'});
-    // Adjuntamos el status HTTP al Error para que quien llame pueda distinguir
-    // casos (p. ej. deleteCVE trata el 404 como "ya no estaba", no como error).
-    if(!r.ok){ const err=new Error(await r.text()); err.status=r.status; throw err; }
-    return r.status===204?null:r.json();
+
+  put(path, data) {
+    return this.request(path, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
   },
+
+  async del(path, data) {
+    const options = { method: 'DELETE' };
+
+    if (data !== undefined) {
+      options.headers = { 'Content-Type': 'application/json' };
+      options.body = JSON.stringify(data);
+    }
+
+    return this.request(path, options);
+  }
 };
+
+const AUTH = { mode: 'login', user: null };
+
+function showAuthScreen(message = '') {
+  document.getElementById('authScreen').hidden = false;
+  document.getElementById('authUserLabel').hidden = true;
+  document.getElementById('authLogout').hidden = true;
+  document.getElementById('authDelete').hidden = true;
+  document.getElementById('authError').textContent = message;
+  document.getElementById('authUsername').focus();
+}
+
+async function showApplication(user) {
+  AUTH.user = user;
+  document.getElementById('authScreen').hidden = true;
+
+  const label = document.getElementById('authUserLabel');
+  label.textContent = `Usuario: ${user.username}`;
+  label.hidden = false;
+  document.getElementById('authLogout').hidden = false;
+  document.getElementById('authDelete').hidden = false;
+
+  await loadAll();
+}
+
+function setAuthMode(mode) {
+  AUTH.mode = mode;
+
+  const registering = mode === 'register';
+  document.getElementById('authTitle').textContent =
+    registering ? 'Crear cuenta' : 'Iniciar sesión';
+  document.getElementById('authSubmit').textContent =
+    registering ? 'Registrarse' : 'Iniciar sesión';
+  document.getElementById('authModeToggle').textContent =
+    registering ? '¿Ya tienes cuenta? Inicia sesión' : '¿No tienes cuenta? Regístrate';
+  document.getElementById('authPassword').autocomplete =
+    registering ? 'new-password' : 'current-password';
+  document.getElementById('authError').textContent = '';
+}
+
+async function submitAuth(event) {
+  event.preventDefault();
+
+  const username = document.getElementById('authUsername').value;
+  const password = document.getElementById('authPassword').value;
+  const endpoint = AUTH.mode === 'register'
+    ? '/api/auth/register'
+    : '/api/auth/login';
+
+  const submitButton = document.getElementById('authSubmit');
+  const errorElement = document.getElementById('authError');
+  submitButton.disabled = true;
+  errorElement.textContent = '';
+
+  try {
+    const user = await API.post(endpoint, { username, password });
+    document.getElementById('authPassword').value = '';
+    await showApplication(user);
+  } catch (error) {
+    errorElement.textContent = error.message;
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+async function logout() {
+  try {
+    await API.post('/api/auth/logout', {});
+    AUTH.user = null;
+    document.getElementById('authPassword').value = '';
+    showAuthScreen();
+  } catch (error) {
+    setStatus('Error cerrando sesión: ' + error.message, 'error');
+  }
+}
+
+
+function openDeleteAccount() {
+  const screen = document.getElementById('deleteAccountScreen');
+
+  document.getElementById('deleteAccountUsername').textContent =
+    AUTH.user?.username || '';
+
+  document.getElementById('deleteAccountError').textContent = '';
+  document.getElementById('deleteAccountForm').reset();
+
+  screen.hidden = false;
+  document.getElementById('deleteAccountPassword').focus();
+}
+
+function closeDeleteAccount() {
+  document.getElementById('deleteAccountScreen').hidden = true;
+  document.getElementById('deleteAccountForm').reset();
+  document.getElementById('deleteAccountError').textContent = '';
+  document.getElementById('authDelete').focus();
+}
+
+async function submitDeleteAccount(event) {
+  event.preventDefault();
+
+  const passwordInput = document.getElementById('deleteAccountPassword');
+  const errorElement = document.getElementById('deleteAccountError');
+  const submitButton = document.getElementById('deleteAccountSubmit');
+  const cancelButton = document.getElementById('deleteAccountCancel');
+
+  submitButton.disabled = true;
+  cancelButton.disabled = true;
+  submitButton.textContent = 'Eliminando…';
+  errorElement.textContent = '';
+
+  try {
+    await API.del('/api/auth/me', { password: passwordInput.value });
+    AUTH.user = null;
+    window.location.reload();
+  } catch (error) {
+    errorElement.textContent = error.message;
+    passwordInput.value = '';
+    passwordInput.focus();
+  } finally {
+    submitButton.disabled = false;
+    cancelButton.disabled = false;
+    submitButton.textContent = 'Eliminar cuenta';
+  }
+}
+
+async function startApplication() {
+  showAuthScreen();
+
+  try {
+    const user = await API.get('/api/auth/me');
+    await showApplication(user);
+  } catch (error) {
+    if (error.status === 401) {
+      showAuthScreen();
+    } else {
+      showAuthScreen('No se pudo comprobar la sesión: ' + error.message);
+    }
+  }
+}
 
 // ─── CATEGORY CONFIG ──────────────────────────────────────────────────────────
 const CATS={
@@ -5100,12 +5455,49 @@ function jarg(x){
 function tick(){document.getElementById('statusTime').textContent=new Date().toLocaleTimeString('es-ES');}
 
 // ─── INIT ─────────────────────────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded',()=>{
-  loadAll();
-  setInterval(tick,1000);tick();
-  // Fix OSINT query input keydown
-  document.getElementById('osintQuery').addEventListener('keydown',e=>{
-    if(e.key==='Enter') runOsint();
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('authForm').addEventListener('submit', submitAuth);
+
+  document.getElementById('authModeToggle').addEventListener('click', () => {
+    setAuthMode(AUTH.mode === 'login' ? 'register' : 'login');
+  });
+
+  document.getElementById('authLogout').addEventListener('click', logout);
+
+  document.getElementById('authDelete').addEventListener(
+    'click',
+    openDeleteAccount
+  );
+
+  document.getElementById('deleteAccountForm').addEventListener(
+    'submit',
+    submitDeleteAccount
+  );
+
+  document.getElementById('deleteAccountCancel').addEventListener(
+    'click',
+    closeDeleteAccount
+  );
+
+  document.getElementById('deleteAccountScreen').addEventListener('click', event => {
+    if (event.target.id === 'deleteAccountScreen') {
+      closeDeleteAccount();
+    }
+  });
+
+  document.addEventListener('keydown', event => {
+    const screen = document.getElementById('deleteAccountScreen');
+    if (event.key === 'Escape' && !screen.hidden) {
+      closeDeleteAccount();
+    }
+  });
+
+  startApplication();
+  setInterval(tick, 1000);
+  tick();
+
+  document.getElementById('osintQuery').addEventListener('keydown', event => {
+    if (event.key === 'Enter') runOsint();
   });
 });
 
