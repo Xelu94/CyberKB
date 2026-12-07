@@ -1,7 +1,7 @@
 import os
 import sys
 from pathlib import Path
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
@@ -24,6 +24,14 @@ engine = create_engine(
     connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {}
 )
 
+if engine.dialect.name == "sqlite":
+    @event.listens_for(engine, "connect")
+    def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -37,6 +45,21 @@ def get_db():
 
 
 def init_db():
-    from models import Note, Command, Tool, CVE, OsintResult, User  # noqa: F401
+    from models import (  # noqa: F401
+        AuditProgress,
+        Command,
+        CVE,
+        EntityRelation,
+        GraphEntity,
+        MitreTechnique,
+        Note,
+        OsintResult,
+        Tool,
+        User,
+        Workspace,
+        WorkspaceMember,
+        entity_note_map,
+        tool_note,
+    )
     (RUNTIME_DIR / "data").mkdir(exist_ok=True)
     Base.metadata.create_all(bind=engine)
