@@ -13,6 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from layers.auth import get_current_user
 from layers.routers.auth import router as auth_router
+from layers.routers.workspaces import router as workspaces_router
 
 # ─── Cadena de agentes del Editor (Escritor -> Agrupador -> Agente-BBDD -> Obsi) ─
 # Sus carpetas se anaden a sys.path ANTES de importar los routers de capas, porque
@@ -472,6 +473,7 @@ def get_stats(db: Session = Depends(get_db)):
 app.include_router(auth_router, prefix="/api/auth")
 
 protected_routers = (
+    workspaces_router,
     notes_router,
     analyze_router,
     chat_router,

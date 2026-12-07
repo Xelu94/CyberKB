@@ -9,6 +9,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from database import Base, get_db
 from layers.routers.auth import router as auth_router
+from layers.routers.workspaces import router as workspaces_router
 from models import Note, User, Workspace, WorkspaceMember
 
 
@@ -34,6 +35,7 @@ class AuthWorkspaceTests(unittest.TestCase):
         app = FastAPI()
         app.add_middleware(SessionMiddleware, secret_key="workspace-test-secret")
         app.include_router(auth_router, prefix="/api/auth")
+        app.include_router(workspaces_router)
 
         def override_get_db():
             with self.session_factory() as db:
@@ -227,6 +229,182 @@ class AuthWorkspaceTests(unittest.TestCase):
                 )
             self.assertIsNotNone(db.get(User, owner_one))
             self.assertIsNotNone(db.get(User, owner_two))
+
+    def test_workspace_creation_lists_only_memberships_and_adds_guests(self):
+        owner_client = self.make_client()
+        owner_id = self.register(owner_client, "workspace_owner")
+        guest_client = self.make_client()
+        guest_id = self.register(guest_client, "workspace_guest")
+        unrelated_client = self.make_client()
+        self.register(unrelated_client, "unrelated_user")
+
+        rejected = owner_client.post(
+            "/workspaces",
+            json={
+                "name": "Shared workspace",
+                "type": "personal",
+                "owner_id": guest_id,
+            },
+        )
+        self.assertEqual(rejected.status_code, 422, rejected.text)
+
+        created = owner_client.post(
+            "/workspaces",
+            json={"name": "Shared workspace", "max_members": 2},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        workspace_id = created.json()["id"]
+        self.assertEqual(created.json()["type"], "group")
+        self.assertEqual(created.json()["role"], "owner")
+
+        added = owner_client.post(
+            f"/workspaces/{workspace_id}/members",
+            json={"username": "WORKSPACE_GUEST"},
+        )
+        self.assertEqual(added.status_code, 201, added.text)
+        self.assertEqual(added.json()["user_id"], guest_id)
+        self.assertEqual(added.json()["role"], "guest")
+
+        owner_workspaces = owner_client.get("/workspaces").json()
+        self.assertEqual(
+            {(item["type"], item["role"]) for item in owner_workspaces},
+            {("personal", "owner"), ("group", "owner")},
+        )
+        guest_workspaces = guest_client.get("/workspaces").json()
+        self.assertEqual(
+            {(item["type"], item["role"]) for item in guest_workspaces},
+            {("personal", "owner"), ("group", "guest")},
+        )
+        self.assertEqual(
+            [item["type"] for item in unrelated_client.get("/workspaces").json()],
+            ["personal"],
+        )
+
+        members = owner_client.get(f"/workspaces/{workspace_id}/members")
+        self.assertEqual(members.status_code, 200, members.text)
+        self.assertEqual(
+            {(item["user_id"], item["role"]) for item in members.json()["members"]},
+            {(owner_id, "owner"), (guest_id, "guest")},
+        )
+
+    def test_workspace_admin_permissions_member_limit_and_deletion(self):
+        owner_client = self.make_client()
+        owner_id = self.register(owner_client, "admin_owner")
+        guest_client = self.make_client()
+        guest_id = self.register(guest_client, "admin_guest")
+        additional_client = self.make_client()
+        self.register(additional_client, "additional_guest")
+
+        with self.session_factory() as db:
+            inactive = User(
+                username="inactive_guest",
+                password_hash="not-used",
+                is_active=False,
+            )
+            db.add(inactive)
+            db.commit()
+
+        created = owner_client.post(
+            "/workspaces",
+            json={"name": "Limited group", "max_members": 2},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        workspace_id = created.json()["id"]
+        self.add_note(workspace_id, "group data")
+        self.assertEqual(
+            owner_client.post(
+                f"/workspaces/{workspace_id}/members",
+                json={"username": "admin_guest"},
+            ).status_code,
+            201,
+        )
+
+        self.assertEqual(
+            owner_client.post(
+                f"/workspaces/{workspace_id}/members",
+                json={"username": "additional_guest"},
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            owner_client.post(
+                f"/workspaces/{workspace_id}/members",
+                json={"username": "inactive_guest"},
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            owner_client.post(
+                f"/workspaces/{workspace_id}/members",
+                json={"username": "missing_user"},
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            owner_client.post(
+                f"/workspaces/{workspace_id}/members",
+                json={"username": "admin_guest", "role": "owner"},
+            ).status_code,
+            422,
+        )
+
+        self.assertEqual(
+            guest_client.get(f"/workspaces/{workspace_id}/members").status_code,
+            403,
+        )
+        self.assertEqual(
+            guest_client.post(
+                f"/workspaces/{workspace_id}/members",
+                json={"username": "additional_guest"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            guest_client.delete(
+                f"/workspaces/{workspace_id}/members/{guest_id}"
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            guest_client.delete(f"/workspaces/{workspace_id}").status_code,
+            403,
+        )
+        self.assertEqual(
+            owner_client.delete(
+                f"/workspaces/{workspace_id}/members/{owner_id}"
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            owner_client.delete(
+                f"/workspaces/{workspace_id}/members/{guest_id}"
+            ).status_code,
+            204,
+        )
+        self.assertEqual(
+            owner_client.delete(f"/workspaces/{workspace_id}").status_code,
+            204,
+        )
+
+        with self.session_factory() as db:
+            self.assertIsNone(db.get(Workspace, workspace_id))
+            self.assertEqual(
+                db.query(Note).filter_by(workspace_id=workspace_id).count(),
+                0,
+            )
+
+            personal_workspace = db.query(Workspace).filter_by(
+                owner_id=owner_id,
+                type="personal",
+            ).one()
+            personal_id = personal_workspace.id
+
+        self.assertEqual(
+            owner_client.delete(f"/workspaces/{personal_id}").status_code,
+            409,
+        )
+        with self.session_factory() as db:
+            self.assertIsNotNone(db.get(Workspace, personal_id))
 
 
 if __name__ == "__main__":
