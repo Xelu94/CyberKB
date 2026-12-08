@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from layers.auth import get_current_user
 from layers.workspace_auth import require_workspace_owner
+from layers.workspace_seeds import seed_workspace
 from models import User, Workspace, WorkspaceMember
 
 
@@ -102,6 +103,7 @@ def create_workspace(
             role="owner",
         )
     )
+    seed_workspace(db, workspace.id)
     db.commit()
     db.refresh(workspace)
     return _workspace_dict(workspace, "owner")

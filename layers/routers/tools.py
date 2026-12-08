@@ -7,31 +7,57 @@ import json
 
 
 from layers.routers_functions import _tool_dict, _cmd_dict, ToolUpdate, ToolCreate
+from layers.workspace_auth import get_current_workspace_id
 
 
 router = APIRouter()
 
 
 @router.get("/api/tools")
-def list_tools(db: Session = Depends(get_db)):
-    tools = db.query(Tool).order_by(Tool.mention_count.desc()).all()
+def list_tools(
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    tools = (
+        db.query(Tool)
+        .filter(Tool.workspace_id == workspace_id)
+        .order_by(Tool.mention_count.desc())
+        .all()
+    )
     return [_tool_dict(t) for t in tools]
 
 
 @router.get("/api/tools/{tool_id}")
-def get_tool(tool_id: int, db: Session = Depends(get_db)):
-    t = db.query(Tool).filter(Tool.id == tool_id).first()
+def get_tool(
+    tool_id: int,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    t = db.query(Tool).filter(Tool.id == tool_id, Tool.workspace_id == workspace_id).first()
     if not t:
         raise HTTPException(404, "Tool not found")
     d = _tool_dict(t)
     d["notes"] = [{"id": note.id, "title": note.title, "category": note.category} for note in t.tools]
-    d["commands"] = [_cmd_dict(command) for command in db.query(Command).filter(Command.tool_name.ilike(t.name)).all()]
+    d["commands"] = [
+        _cmd_dict(command)
+        for command in db.query(Command)
+        .filter(
+            Command.workspace_id == workspace_id,
+            Command.tool_name.ilike(t.name),
+        )
+        .all()
+    ]
     return d
 
 
 @router.put("/api/tools/{tool_id}")
-def update_tool(tool_id: int, data: ToolUpdate, db: Session = Depends(get_db)):
-    t = db.query(Tool).filter(Tool.id == tool_id).first()
+def update_tool(
+    tool_id: int,
+    data: ToolUpdate,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    t = db.query(Tool).filter(Tool.id == tool_id, Tool.workspace_id == workspace_id).first()
     if not t:
         raise HTTPException(404, "Tool not found")
     if data.url is not None:
@@ -52,19 +78,27 @@ def update_tool(tool_id: int, data: ToolUpdate, db: Session = Depends(get_db)):
 
 
 @router.post("/api/tools", status_code=201)
-def create_tool(data: ToolCreate, db: Session = Depends(get_db)):
+def create_tool(
+    data: ToolCreate,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Crea una herramienta a mano. Si ya existe una con ese nombre, sube su
     contador de menciones en vez de duplicarla (upsert por nombre)."""
     name = (data.name or "").strip()
     if not name:
         raise HTTPException(400, "El nombre es obligatorio")
-    existing = db.query(Tool).filter(Tool.name.ilike(name)).first()
+    existing = db.query(Tool).filter(
+        Tool.workspace_id == workspace_id,
+        Tool.name.ilike(name),
+    ).first()
     if existing:
         existing.mention_count = (existing.mention_count or 0) + 1
         db.commit()
         db.refresh(existing)
         return {"created": False, **_tool_dict(existing)}
     t = Tool(
+        workspace_id=workspace_id,
         name=name,
         url=data.url or None,
         description=data.description or None,
@@ -81,9 +115,13 @@ def create_tool(data: ToolCreate, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/tools/{tool_id}", status_code=204)
-def delete_tool(tool_id: int, db: Session = Depends(get_db)):
+def delete_tool(
+    tool_id: int,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Borra una herramienta (p. ej. un falso positivo del análisis por IA)."""
-    t = db.query(Tool).filter(Tool.id == tool_id).first()
+    t = db.query(Tool).filter(Tool.id == tool_id, Tool.workspace_id == workspace_id).first()
     if not t:
         raise HTTPException(404, "Tool not found")
     db.delete(t)

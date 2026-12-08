@@ -35,9 +35,10 @@ from urllib.parse import urlsplit
 import anthropic
 import httpx
 import yt_dlp
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from openai import OpenAI
 from pydantic import BaseModel
+from layers.workspace_auth import get_current_workspace_id
 
 BASE_DIR = Path(__file__).resolve().parent
 CFG = json.loads((BASE_DIR / "config.json").read_text(encoding="utf-8"))
@@ -378,19 +379,28 @@ def _descarte_por_metadatos(info: dict) -> None:
 # ----------------------------------------------------------------------- escritor
 
 
-def _enviar_a_escritor(payload: dict) -> dict | None:
+def _enviar_a_escritor(
+    payload: dict,
+    workspace_id: int,
+    cookie_header: str | None,
+) -> dict | None:
     """Devuelve la respuesta del Escritor (lleva `pdf_url`, el resumen de esta
     vuelta que la app ofrece para descargar), o None si no llego."""
     if not ESCRITOR_URL:
         return None
     try:
+        headers = {}
+        if cookie_header and httpx.URL(ESCRITOR_URL).host in {"localhost", "127.0.0.1", "::1"}:
+            headers["cookie"] = cookie_header
         respuesta = httpx.post(
             ESCRITOR_URL,
+            params={"workspace_id": workspace_id},
             json={
                 "texto": payload["texto"],
                 "titulo": payload["titulo"],
                 "origen_id": payload["id"],
             },
+            headers=headers,
             timeout=CFG["escritor"]["timeout_segundos"],
         )
         respuesta.raise_for_status()
@@ -428,23 +438,33 @@ except Exception:
     progreso = None
 
 
-def _procesar(url: str, titulo: str | None) -> dict:
+def _procesar(
+    url: str,
+    titulo: str | None,
+    workspace_id: int,
+    cookie_header: str | None = None,
+) -> dict:
     """Red de seguridad: lo que falle de forma imprevista sale como error del
     agente, no como excepcion sin tratar. El Escritor y el Agrupador envuelven
     igual su proceso; sin esto, un JSON del modelo al que le falte una clave
     llega a la app como error interno en vez de como el mensaje de siempre.
     """
     try:
-        return _ejecutar(url, titulo)
+        return _ejecutar(url, titulo, workspace_id, cookie_header)
     except HTTPException:
         raise
     except Exception:
         raise _error_generico()
 
 
-def _ejecutar(url: str, titulo: str | None) -> dict:
+def _ejecutar(
+    url: str,
+    titulo: str | None,
+    workspace_id: int,
+    cookie_header: str | None,
+) -> dict:
     if progreso:
-        progreso.set_paso("cinefilo")
+        progreso.set_paso("cinefilo", workspace_id)
     _validar_url(url)
     info = _inspeccionar(url)
     _descarte_por_metadatos(info)
@@ -481,13 +501,15 @@ def _ejecutar(url: str, titulo: str | None) -> dict:
     }
 
     try:
-        (SALIDA_DIR / f"{video_id}.json").write_text(
+        workspace_dir = SALIDA_DIR / f"workspace-{workspace_id}"
+        workspace_dir.mkdir(parents=True, exist_ok=True)
+        (workspace_dir / f"{video_id}.json").write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
         )
     except OSError:
         raise _error_generico()
 
-    escritor = _enviar_a_escritor(payload)
+    escritor = _enviar_a_escritor(payload, workspace_id, cookie_header)
     resultado = {
         **payload,
         "escritor_entregado": escritor is not None,
@@ -502,7 +524,11 @@ def _ejecutar(url: str, titulo: str | None) -> dict:
 
 
 @router.post("/transcribir")
-def transcribir(peticion: PeticionVideo):
+def transcribir(
+    peticion: PeticionVideo,
+    request: Request,
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Entrada de la app: el usuario pega la URL de un video.
 
     Sincrono a proposito: el cuerpo hace trabajo bloqueante (yt-dlp, ffmpeg,
@@ -513,9 +539,14 @@ def transcribir(peticion: PeticionVideo):
     atiende hasta agotar el timeout (verificado con un video real, 2026-09-28).
     """
     if progreso:
-        progreso.iniciar()
+        progreso.iniciar(workspace_id)
     try:
-        return _procesar(peticion.url, peticion.titulo)
+        return _procesar(
+            peticion.url,
+            peticion.titulo,
+            workspace_id,
+            request.headers.get("cookie"),
+        )
     finally:
         if progreso:
-            progreso.terminar()
+            progreso.terminar(workspace_id)

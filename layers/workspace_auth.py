@@ -1,6 +1,8 @@
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from database import get_db
+from layers.auth import get_current_user
 from models import User, Workspace, WorkspaceMember
 
 
@@ -44,3 +46,12 @@ def require_workspace_owner(
         raise HTTPException(status_code=403, detail="Solo el propietario puede administrar el grupo")
 
     return workspace
+
+
+def get_current_workspace_id(
+    workspace_id: int = Query(..., gt=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> int:
+    require_workspace_member(db, user, workspace_id)
+    return workspace_id

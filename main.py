@@ -7,11 +7,13 @@ from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
-from database import get_db, init_db, engine
-from models import Note, Command, Tool, CVE, User
+from database import SessionLocal, get_db, init_db, engine
+from models import Note, Command, Tool, CVE, User, Workspace
 from starlette.middleware.sessions import SessionMiddleware 
 
 from layers.auth import get_current_user
+from layers.workspace_auth import get_current_workspace_id
+from layers.workspace_seeds import register_workspace_seeder, seed_workspace
 from layers.routers.auth import router as auth_router
 from layers.routers.workspaces import router as workspaces_router
 
@@ -188,17 +190,18 @@ GOOGLE_DORKS = [
 ]
 
 
-def _seed_google_dorks(_=None):
-    """Insert built-in Google Dorks if not already present."""
-    from database import SessionLocal
-    db = SessionLocal()
-    try:
-        from sqlalchemy import func
-        existing = db.query(Command).filter(Command.os == "google").count()
-        if existing > 0:
-            return
-        for dork, desc, category in GOOGLE_DORKS:
-            c = Command(
+def _seed_google_dorks(db: Session, workspace_id: int) -> None:
+    """Insert built-in Google Dorks into one workspace."""
+    existing = db.query(Command).filter(
+        Command.workspace_id == workspace_id,
+        Command.os == "google",
+    ).count()
+    if existing:
+        return
+    for dork, desc, category in GOOGLE_DORKS:
+        db.add(
+            Command(
+                workspace_id=workspace_id,
                 command=dork,
                 description=desc,
                 tool_name="Google Dorking",
@@ -207,13 +210,10 @@ def _seed_google_dorks(_=None):
                 tags=json.dumps([category]),
                 category=category,
             )
-            db.add(c)
-        db.commit()
-    except Exception as e:
-        db.rollback()
-        print(f"[seed_dorks] Error: {e}")
-    finally:
-        db.close()
+        )
+
+
+register_workspace_seeder(_seed_google_dorks)
 
 
 PRIVESC_COMMANDS = [
@@ -321,37 +321,32 @@ PRIVESC_COMMANDS = [
 ]
 
 
-def _seed_privesc(_=None):
-    """Insert PrivEsc cheatsheet commands (INSERT OR IGNORE via upsert logic)."""
-    from database import SessionLocal
-    db = SessionLocal()
-    try:
-        inserted = 0
-        for cmd_text, desc, os_val, category in PRIVESC_COMMANDS:
-            existing = db.query(Command).filter(
-                Command.command == cmd_text,
-                Command.category == "privesc",
-            ).first()
-            if not existing:
-                c = Command(
+def _seed_privesc(db: Session, workspace_id: int) -> None:
+    """Insert PrivEsc cheatsheet commands into one workspace."""
+    for cmd_text, desc, os_val, category in PRIVESC_COMMANDS:
+        existing = db.query(Command).filter(
+            Command.workspace_id == workspace_id,
+            Command.command == cmd_text,
+            Command.category == "privesc",
+        ).first()
+        if not existing:
+            db.add(
+                Command(
+                    workspace_id=workspace_id,
                     command=cmd_text,
                     description=desc,
                     tool_name="PrivEsc",
                     os=os_val,
                     flags=json.dumps([]),
-                    tags=json.dumps(["privesc", category.lower().replace(" & ", "_").replace(" ", "_")]),
+                    tags=json.dumps(
+                        ["privesc", category.lower().replace(" & ", "_").replace(" ", "_")]
+                    ),
                     category="privesc",
                 )
-                db.add(c)
-                inserted += 1
-        db.commit()
-        if inserted:
-            print(f"[seed_privesc] Inserted {inserted} PrivEsc commands")
-    except Exception as e:
-        db.rollback()
-        print(f"[seed_privesc] Error: {e}")
-    finally:
-        db.close()
+            )
+
+
+register_workspace_seeder(_seed_privesc)
 
 
 # ─── Catálogo base de herramientas de pentest ────────────────────────────────
@@ -380,49 +375,41 @@ _TOOLS_SEED = [
 ]
 
 
-def _seed_base_tools(_=None):
-    """Siembra el catálogo base de pentest UNA sola vez (primer arranque).
-
-    Se siembra una única vez (marcador en disco) A PROPÓSITO: así, si el usuario
-    borra una base, no reaparece al reiniciar; si la quiere de vuelta, la
-    re-añade a mano como cualquier otra. (En capas RUNTIME_DIR está desactivado,
-    así que el marcador vive junto al bundle — BUNDLE_DIR.)
-    """
-    marker = BUNDLE_DIR / ".tools_base_seeded"
-    if marker.exists():
-        return
-    from database import SessionLocal
-    db = SessionLocal()
-    try:
-        for td in _TOOLS_SEED:
-            # No duplicamos una que ya exista con ese nombre (manual o de nota)
-            if db.query(Tool).filter(Tool.name.ilike(td["name"])).first():
-                continue
-            db.add(Tool(
-                name=td["name"], url=td.get("url"), description=td.get("description"),
-                category=td.get("category"), tool_type=td.get("tool_type", "software"),
-                requires_api=False, mention_count=1,
+def _seed_base_tools(db: Session, workspace_id: int) -> None:
+    """Insert the built-in pentest catalog into one workspace."""
+    for td in _TOOLS_SEED:
+        if db.query(Tool).filter(
+            Tool.workspace_id == workspace_id,
+            Tool.name.ilike(td["name"]),
+        ).first():
+            continue
+        db.add(
+            Tool(
+                workspace_id=workspace_id,
+                name=td["name"],
+                url=td.get("url"),
+                description=td.get("description"),
+                category=td.get("category"),
+                tool_type=td.get("tool_type", "software"),
+                requires_api=False,
+                mention_count=1,
                 tags=json.dumps(["catalogo-base"]),
-            ))
-        db.commit()
-    except Exception as e:
-        db.rollback()
-        print(f"[seed_base_tools] Error: {e}")
-    finally:
-        db.close()
-    try:
-        marker.write_text("1", encoding="utf-8")
-    except Exception:
-        pass
+            )
+        )
+
+
+register_workspace_seeder(_seed_base_tools)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     _migrate_db()
-    _seed_google_dorks(None)
-    _seed_privesc(None)
-    _seed_base_tools(None)
+    with SessionLocal() as db:
+        workspace_ids = db.query(Workspace.id).all()
+        for (workspace_id,) in workspace_ids:
+            seed_workspace(db, workspace_id)
+        db.commit()
     yield
 
 
@@ -459,14 +446,22 @@ def root():
 # ─── Stats ─────────────────────────────────────────────────────────────────────
 
 @app.get("/api/stats", dependencies=[Depends(get_current_user)])
-def get_stats(db: Session = Depends(get_db)):
+def get_stats(
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     from sqlalchemy import func
-    cats = db.query(Note.category, func.count(Note.id)).group_by(Note.category).all()
+    cats = (
+        db.query(Note.category, func.count(Note.id))
+        .filter(Note.workspace_id == workspace_id)
+        .group_by(Note.category)
+        .all()
+    )
     return {
-        "total_notes": db.query(Note).count(),
-        "total_commands": db.query(Command).count(),
-        "total_tools": db.query(Tool).count(),
-        "total_cves": db.query(CVE).count(),
+        "total_notes": db.query(Note).filter(Note.workspace_id == workspace_id).count(),
+        "total_commands": db.query(Command).filter(Command.workspace_id == workspace_id).count(),
+        "total_tools": db.query(Tool).filter(Tool.workspace_id == workspace_id).count(),
+        "total_cves": db.query(CVE).filter(CVE.workspace_id == workspace_id).count(),
         "categories": {c: n for c, n in cats},
     }
 

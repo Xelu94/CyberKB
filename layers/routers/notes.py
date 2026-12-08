@@ -3,12 +3,22 @@ from sqlalchemy.orm import Session
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from database import get_db
-from models import Note, Command, CVE, MitreTechnique
+from models import (
+    Command,
+    CVE,
+    EntityRelation,
+    GraphEntity,
+    MitreTechnique,
+    Note,
+    entity_note_map,
+    tool_note,
+)
 import json
 from pathlib import Path
 from datetime import datetime
 
 from layers.routers_functions import _note_dict, NoteIn
+from layers.workspace_auth import get_current_workspace_id
 # Generador de PDF del Escritor (sus carpetas las pone main.py en sys.path).
 from escritor import _a_pdf as _escritor_pdf
 
@@ -23,8 +33,9 @@ def list_notes(
     skip: int = 0,
     limit: int = 200,
     db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
 ):
-    q = db.query(Note)
+    q = db.query(Note).filter(Note.workspace_id == workspace_id)
     if category and category != "all":
         q = q.filter(Note.category == category)
     if search:
@@ -36,19 +47,27 @@ def list_notes(
 
 
 @router.get("/api/notes/{note_id}")
-def get_note(note_id: int, db: Session = Depends(get_db)):
-    n = db.query(Note).filter(Note.id == note_id).first()
+def get_note(
+    note_id: int,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    n = db.query(Note).filter(Note.id == note_id, Note.workspace_id == workspace_id).first()
     if not n:
         raise HTTPException(404, "Note not found")
     return _note_dict(n, full=True)
 
 
 @router.get("/api/notes/{note_id}/pdf")
-def download_note_pdf(note_id: int, db: Session = Depends(get_db)):
+def download_note_pdf(
+    note_id: int,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Genera al vuelo un PDF con el resumen de la nota (reutiliza el generador del
     Escritor) y lo devuelve como descarga. La nota no guarda el PDF original, asi que
     se regenera desde su contenido; vale para cualquier nota ya existente."""
-    n = db.query(Note).filter(Note.id == note_id).first()
+    n = db.query(Note).filter(Note.id == note_id, Note.workspace_id == workspace_id).first()
     if not n:
         raise HTTPException(404, "Note not found")
     texto = (n.summary or n.content or "").strip() or "(sin contenido)"
@@ -61,8 +80,13 @@ def download_note_pdf(note_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/api/notes", status_code=201)
-def create_note(data: NoteIn, db: Session = Depends(get_db)):
+def create_note(
+    data: NoteIn,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     n = Note(
+        workspace_id=workspace_id,
         title=data.title,
         content=data.content,
         category=data.category,
@@ -78,8 +102,13 @@ def create_note(data: NoteIn, db: Session = Depends(get_db)):
 
 
 @router.put("/api/notes/{note_id}")
-def update_note(note_id: int, data: NoteIn, db: Session = Depends(get_db)):
-    n = db.query(Note).filter(Note.id == note_id).first()
+def update_note(
+    note_id: int,
+    data: NoteIn,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    n = db.query(Note).filter(Note.id == note_id, Note.workspace_id == workspace_id).first()
     if not n:
         raise HTTPException(404, "Note not found")
     n.title = data.title
@@ -95,23 +124,37 @@ def update_note(note_id: int, data: NoteIn, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/notes/all", status_code=204)
-def delete_all_notes(db: Session = Depends(get_db)):
+def delete_all_notes(
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Wipe all notes, commands, CVEs, tool-note associations and graph data."""
-    from sqlalchemy import text
-    db.execute(text("DELETE FROM tool_notes"))
-    db.execute(text("DELETE FROM entity_note_map"))
-    db.execute(text("DELETE FROM entity_relations"))
-    db.execute(text("DELETE FROM graph_entities"))
-    db.query(MitreTechnique).delete()
-    db.query(CVE).delete()
-    db.query(Command).delete()
-    db.query(Note).delete()
+    db.execute(tool_note.delete().where(tool_note.c.workspace_id == workspace_id))
+    db.execute(entity_note_map.delete().where(entity_note_map.c.workspace_id == workspace_id))
+    db.query(EntityRelation).filter(EntityRelation.workspace_id == workspace_id).delete(
+        synchronize_session=False
+    )
+    db.query(GraphEntity).filter(GraphEntity.workspace_id == workspace_id).delete(
+        synchronize_session=False
+    )
+    db.query(MitreTechnique).filter(MitreTechnique.workspace_id == workspace_id).delete(
+        synchronize_session=False
+    )
+    db.query(CVE).filter(CVE.workspace_id == workspace_id).delete(synchronize_session=False)
+    db.query(Command).filter(Command.workspace_id == workspace_id).delete(
+        synchronize_session=False
+    )
+    db.query(Note).filter(Note.workspace_id == workspace_id).delete(synchronize_session=False)
     db.commit()
 
 
 @router.delete("/api/notes/{note_id}", status_code=204)
-def delete_note(note_id: int, db: Session = Depends(get_db)):
-    n = db.query(Note).filter(Note.id == note_id).first()
+def delete_note(
+    note_id: int,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    n = db.query(Note).filter(Note.id == note_id, Note.workspace_id == workspace_id).first()
     if not n:
         raise HTTPException(404, "Note not found")
     db.delete(n)

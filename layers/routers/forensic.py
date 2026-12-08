@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from database import get_db
 from sqlalchemy.orm import Session
 import osint_tools as osint
@@ -9,6 +9,7 @@ import re
 
 
 from layers.routers_functions import _persist_mitre, _reanalizar_con_agrupador
+from layers.workspace_auth import get_current_workspace_id
 
 
 router = APIRouter()
@@ -25,7 +26,7 @@ def _family_from_vt_label(label: str) -> str:
 
 
 @router.get("/api/forensic/keys")
-def forensic_keys():
+def forensic_keys(workspace_id: int = Depends(get_current_workspace_id)):
     """[Módulo Forense] Presencia de las keys que usa el pipeline. Lo usa el
     frontend para avisar antes de analizar si falta alguna esencial. Solo dice si
     están puestas (no si son válidas — eso se comprueba al analizar de verdad)."""
@@ -37,7 +38,12 @@ def forensic_keys():
 
 
 @router.post("/api/forensic/analyze")
-async def forensic_analyze(hash: str, db: Session = Depends(get_db)):
+async def forensic_analyze(
+    hash: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Full forensic pipeline: VT + MalwareBazaar (parallel) → Any.run (conditional) → AI note."""
     import asyncio
 
@@ -74,7 +80,7 @@ async def forensic_analyze(hash: str, db: Session = Depends(get_db)):
                 "no especular sin datos.\n\n"
                 f"- VirusTotal: {vt_data.get('error', '—')}\n"
                 f"- MalwareBazaar: {mb_data.get('error', '—')}\n")
-        n = Note(title=title, content=body, category="forense",
+        n = Note(workspace_id=workspace_id, title=title, content=body, category="forense",
                  subcategory="malware-analysis", summary="Hash sin datos de reputación",
                  tags=json.dumps(["forense", "malware", "sin-datos", "veredicto:sin-datos"]),
                  source_file=f"forensic:{hash_str[:16]}")
@@ -137,6 +143,7 @@ async def forensic_analyze(hash: str, db: Session = Depends(get_db)):
     tags_json = json.dumps(list(set(base_tags + tags)))
 
     n = Note(
+        workspace_id=workspace_id,
         title=title,
         content=content_body[:20000],
         category="forense",
@@ -154,8 +161,18 @@ async def forensic_analyze(hash: str, db: Session = Depends(get_db)):
         cve_id = cve_item.get("id", "").strip()
         if not cve_id:
             continue
-        if not db.query(CVE).filter(CVE.cve_id == cve_id).first():
-            db.add(CVE(cve_id=cve_id, description=cve_item.get("description"), note_id=n.id))
+        if not db.query(CVE).filter(
+            CVE.workspace_id == workspace_id,
+            CVE.cve_id == cve_id,
+        ).first():
+            db.add(
+                CVE(
+                    workspace_id=workspace_id,
+                    cve_id=cve_id,
+                    description=cve_item.get("description"),
+                    note_id=n.id,
+                )
+            )
     db.commit()
 
     # Persist MITRE techniques
@@ -173,7 +190,13 @@ async def forensic_analyze(hash: str, db: Session = Depends(get_db)):
     # (En main es una llamada directa; aqui la adaptamos por ser endpoint async.)
     try:
         import asyncio
-        await asyncio.to_thread(_reanalizar_con_agrupador, n, db)
+        await asyncio.to_thread(
+            _reanalizar_con_agrupador,
+            n,
+            db,
+            workspace_id,
+            request.headers.get("cookie"),
+        )
     except Exception:
         import traceback
         traceback.print_exc()

@@ -10,16 +10,15 @@ El grafo nativo de Obsidian se construye a partir de esos wikilinks, sustituyend
 al grafo D3.js generado por IA.
 
 Uso:
-    python scripts/migrate_to_obsidian.py
+    python scripts/migrate_to_obsidian.py --workspace-id 1
 
 Opcional:
-    python scripts/migrate_to_obsidian.py --db ruta/a.db --out ruta/al/vault
+    python scripts/migrate_to_obsidian.py --workspace-id 1 --db ruta/a.db --out ruta/al/vault
 
-Dónde se escribe el vault (en este orden de prioridad):
-    1. --out ruta/al/vault           (flag explícito)
-    2. variable de entorno OBSIDIAN_VAULT_DIR   (misma convención que usa el
-       agente Obsi; ponla en tu .env si quieres tu vault fuera del repo)
-    3. ./vault                       (por defecto, dentro del proyecto)
+El vault de cada workspace se escribe en la subcarpeta `workspace-<id>` de:
+    1. --out ruta/al/vault
+    2. variable de entorno OBSIDIAN_VAULT_DIR
+    3. ./vault (por defecto, dentro del proyecto)
 
 Re-ejecutar es seguro con el agente Obsi ya en producción (2026-09-28, Opción C):
 este script comparte con Obsi la misma lógica de sincronización por `id` de
@@ -35,11 +34,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
-# vault_lib.py vive en el repo hermano de agentes (mismo patrón que usa main.py
-# para importar los agentes, aplicado al revés: un script de la app importando
-# algo del repo de agentes).
+# vault_lib.py vive junto a los agentes dentro del repositorio de la app.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT.parent / "Agentes-CyberKB" / "Editor" / "Obsi"))
+sys.path.insert(0, str(PROJECT_ROOT / "Agentes-CyberKB" / "Editor" / "Obsi"))
 import vault_lib as vl  # noqa: E402
 
 DEFAULT_DB = PROJECT_ROOT / "data" / "cyberkb.db"
@@ -48,26 +45,39 @@ DEFAULT_VAULT = Path(os.getenv("OBSIDIAN_VAULT_DIR") or (PROJECT_ROOT / "vault")
 
 def main():
     ap = argparse.ArgumentParser(description="Migra CyberKB SQLite a un vault de Obsidian.")
+    ap.add_argument("--workspace-id", type=int, required=True, help="Workspace cuyos datos se exportarán")
     ap.add_argument("--db", default=str(DEFAULT_DB), help="Ruta a la base de datos SQLite")
-    ap.add_argument("--out", default=str(DEFAULT_VAULT), help="Carpeta destino del vault")
+    ap.add_argument("--out", default=str(DEFAULT_VAULT), help="Carpeta raíz del vault destino")
     args = ap.parse_args()
 
     db_path = Path(args.db)
-    vault = Path(args.out)
+    vault = Path(args.out) / f"workspace-{args.workspace_id}"
     if not db_path.exists():
         raise SystemExit(f"No se encuentra la base de datos: {db_path}")
 
     con = sqlite3.connect(str(db_path))
     con.row_factory = sqlite3.Row
     cur = con.cursor()
+    workspace_id = args.workspace_id
+    if workspace_id <= 0 or cur.execute(
+        "SELECT id FROM workspaces WHERE id = ?",
+        (workspace_id,),
+    ).fetchone() is None:
+        con.close()
+        raise SystemExit(f"No existe el workspace {workspace_id}")
 
     # ── Cargar filas ────────────────────────────────────────────────────────────
-    notes = list(cur.execute("SELECT * FROM notes"))
-    commands = list(cur.execute("SELECT * FROM commands"))
-    cves = list(cur.execute("SELECT * FROM cves"))
-    mitres = list(cur.execute("SELECT * FROM mitre_techniques"))
-    tools = list(cur.execute("SELECT * FROM tools"))
-    tool_notes = list(cur.execute("SELECT tool_id, note_id FROM tool_notes"))
+    notes = list(cur.execute("SELECT * FROM notes WHERE workspace_id = ?", (workspace_id,)))
+    commands = list(cur.execute("SELECT * FROM commands WHERE workspace_id = ?", (workspace_id,)))
+    cves = list(cur.execute("SELECT * FROM cves WHERE workspace_id = ?", (workspace_id,)))
+    mitres = list(cur.execute("SELECT * FROM mitre_techniques WHERE workspace_id = ?", (workspace_id,)))
+    tools = list(cur.execute("SELECT * FROM tools WHERE workspace_id = ?", (workspace_id,)))
+    tool_notes = list(
+        cur.execute(
+            "SELECT tool_id, note_id FROM tool_notes WHERE workspace_id = ?",
+            (workspace_id,),
+        )
+    )
 
     # ── Nombres de wikilink (para las relaciones) ─────────────────────────────────
     # El nombre final de fichero lo decide vault_lib.write_synced() en el momento

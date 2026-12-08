@@ -81,8 +81,13 @@ class ReportRequest(BaseModel):
     progress: int
 
 
-def _save_osint(query: str, qtype: str, result: dict, db: Session):
-    r = OsintResult(query=query, query_type=qtype, result=json.dumps(result))
+def _save_osint(query: str, qtype: str, result: dict, db: Session, workspace_id: int):
+    r = OsintResult(
+        workspace_id=workspace_id,
+        query=query,
+        query_type=qtype,
+        result=json.dumps(result),
+    )
     db.add(r)
     db.commit()
 
@@ -192,12 +197,14 @@ def _persist_mitre(techniques: list, note: Note, db: Session):
         if not tid:
             continue
         existing = db.query(MitreTechnique).filter(
+            MitreTechnique.workspace_id == note.workspace_id,
             MitreTechnique.technique_id == tid,
             MitreTechnique.note_id == note.id
         ).first()
         if not existing:
             ref = _MITRE_REF_BY_ID.get(tid)
             mt = MitreTechnique(
+                workspace_id=note.workspace_id,
                 note_id=note.id,
                 technique_id=tid,
                 technique_name=(ref["name"] if ref else td.get("name")),
@@ -208,7 +215,12 @@ def _persist_mitre(techniques: list, note: Note, db: Session):
     db.commit()
 
 
-def _reanalizar_con_agrupador(n: Note, db: Session) -> dict:
+def _reanalizar_con_agrupador(
+    n: Note,
+    db: Session,
+    workspace_id: int,
+    cookie_header: str | None = None,
+) -> dict:
     """Re-envia una nota ya existente por el Agrupador: mismo titulo/fichero de
     origen para que Agente-BBDD la reconozca como la misma fila (upsert, no
     duplicado) y actualice tools/commands/cves/mitre/entidades a la vez.
@@ -228,7 +240,7 @@ def _reanalizar_con_agrupador(n: Note, db: Session) -> dict:
         source="app-reextract",
         archivo_original=n.source_file,
     )
-    return _agrupador_procesar(resumen)
+    return _agrupador_procesar(resumen, workspace_id, cookie_header)
 
 
 RUNTIME_DIR = _runtime_dir()

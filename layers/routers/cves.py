@@ -8,19 +8,31 @@ import re
 
 
 from layers.routers_functions import _cve_dict
+from layers.workspace_auth import get_current_workspace_id
 
 
 router = APIRouter()
 
 
 @router.get("/api/cves")
-def list_cves(db: Session = Depends(get_db)):
-    cves = db.query(CVE).order_by(CVE.created_at.desc()).all()
+def list_cves(
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    cves = (
+        db.query(CVE)
+        .filter(CVE.workspace_id == workspace_id)
+        .order_by(CVE.created_at.desc())
+        .all()
+    )
     return [_cve_dict(c) for c in cves]
 
 
 @router.get("/api/cves/{cve_id}/exploits")
-async def cve_exploits(cve_id: str):
+async def cve_exploits(
+    cve_id: str,
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Query Exploit-DB for public exploits for a given CVE."""
     import httpx
     # Strip 'CVE-' prefix for the search query
@@ -157,7 +169,7 @@ def _edb_map(rows: list, limit: int) -> list:
 
 
 @router.get("/api/exploit-search")
-async def exploit_search(q: str):
+async def exploit_search(q: str, workspace_id: int = Depends(get_current_workspace_id)):
     """[Módulo de Enumeración] Busca exploits públicos por producto + versión.
 
     Da servicio al buscador «Versión → ¿exploit conocido?» de la pestaña ③
@@ -248,7 +260,7 @@ async def _nvd_lookup(cve_id: str) -> dict:
 
 
 @router.get("/api/cve-lookup")
-async def cve_lookup(id: str):
+async def cve_lookup(id: str, workspace_id: int = Depends(get_current_workspace_id)):
     """[Módulo CVEs] Busca cualquier CVE por su ID en NVD (ficha oficial).
 
     Lo llama el frontend cuando escribes un ID (CVE-AAAA-NNNN) que no tienes en
@@ -272,7 +284,11 @@ class CVECreate(BaseModel):
 
 
 @router.post("/api/cves")
-def create_cve(data: CVECreate, db: Session = Depends(get_db)):
+def create_cve(
+    data: CVECreate,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """[Módulo CVEs] Guarda un CVE en la KB (botón "Guardar" tras buscar en NVD).
 
     Va a la misma tabla `cves` que los CVEs que la IA detecta en documentos.
@@ -282,7 +298,10 @@ def create_cve(data: CVECreate, db: Session = Depends(get_db)):
     cid = data.cve_id.strip().upper()
     if not re.match(r"^CVE-\d{4}-\d{4,}$", cid):
         raise HTTPException(400, "Formato de CVE inválido")
-    row = db.query(CVE).filter(CVE.cve_id == cid).first()
+    row = db.query(CVE).filter(
+        CVE.workspace_id == workspace_id,
+        CVE.cve_id == cid,
+    ).first()
     if row:
         # Ya existe → solo sobreescribimos los campos que llegan con valor
         if data.description:
@@ -297,8 +316,14 @@ def create_cve(data: CVECreate, db: Session = Depends(get_db)):
         db.refresh(row)
         return {"created": False, **_cve_dict(row)}
     # No existe → fila nueva
-    row = CVE(cve_id=cid, description=data.description, severity=data.severity,
-              cvss=data.cvss, title=data.title)
+    row = CVE(
+        workspace_id=workspace_id,
+        cve_id=cid,
+        description=data.description,
+        severity=data.severity,
+        cvss=data.cvss,
+        title=data.title,
+    )
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -306,14 +331,18 @@ def create_cve(data: CVECreate, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/cves/{cid}", status_code=204)
-def delete_cve(cid: int, db: Session = Depends(get_db)):
+def delete_cve(
+    cid: int,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """[Módulo CVEs] Borra un CVE de la KB (botón 🗑 de la tarjeta).
 
     Da simetría con Herramientas, que ya tenía borrado. Antes un CVE guardado a
     mano (sin nota asociada) no se podía quitar por ninguna vía. Se borra por id
     numérico (PK), igual que DELETE /api/tools/{id}.
     """
-    row = db.query(CVE).filter(CVE.id == cid).first()
+    row = db.query(CVE).filter(CVE.id == cid, CVE.workspace_id == workspace_id).first()
     if not row:
         raise HTTPException(404, "CVE no encontrado en la base de datos")
     db.delete(row)
@@ -322,14 +351,21 @@ def delete_cve(cid: int, db: Session = Depends(get_db)):
 
 
 @router.post("/api/cves/{cve_id}/enrich")
-async def enrich_cve(cve_id: str, db: Session = Depends(get_db)):
+async def enrich_cve(
+    cve_id: str,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """[Módulo CVEs] Rellena CVSS/severidad/descripción oficiales de un CVE que
     YA está en la KB, consultando NVD (botón "↻ Enriquecer").
 
     Útil porque los CVEs detectados por la IA a veces traen esos campos vacíos o
     imprecisos; aquí los sustituimos por los datos autoritativos de NVD.
     """
-    row = db.query(CVE).filter(CVE.cve_id == cve_id).first()
+    row = db.query(CVE).filter(
+        CVE.workspace_id == workspace_id,
+        CVE.cve_id == cve_id,
+    ).first()
     if not row:
         raise HTTPException(404, "CVE no encontrado en la base de datos")
     nvd = await _nvd_lookup(cve_id)

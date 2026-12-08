@@ -27,10 +27,11 @@ import json
 import os
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from layers.workspace_auth import get_current_workspace_id
 
 # Modulos de la aplicacion. Estan en sys.path porque main.py los carga primero,
 # igual que el agente Agente-BBDD importa database/models.
@@ -89,8 +90,17 @@ def _relacionadas_de_nota(nota: Note) -> list[str]:
     return rel
 
 
-def _sync_nota(db: Session, nota_id: int, resultado: dict) -> None:
-    nota = db.get(Note, nota_id)
+def _sync_nota(
+    db: Session,
+    nota_id: int,
+    resultado: dict,
+    workspace_id: int,
+    vault_dir: Path,
+) -> None:
+    nota = db.query(Note).filter(
+        Note.id == nota_id,
+        Note.workspace_id == workspace_id,
+    ).first()
     if nota is None:
         return
 
@@ -106,12 +116,21 @@ def _sync_nota(db: Session, nota_id: int, resultado: dict) -> None:
         "fecha_actualizacion": nota.updated_at or nota.created_at,
     }
     base, body = vl.build_nota(fields, _relacionadas_de_nota(nota))
-    _escribir(resultado, "nota", f"nota-{nota.id}", base, body)
+    _escribir(resultado, "nota", f"nota-{nota.id}", base, body, vault_dir)
 
 
-def _sync_herramientas(db: Session, ids: list[int], resultado: dict) -> None:
+def _sync_herramientas(
+    db: Session,
+    ids: list[int],
+    resultado: dict,
+    workspace_id: int,
+    vault_dir: Path,
+) -> None:
     for tid in ids:
-        tool = db.get(Tool, tid)
+        tool = db.query(Tool).filter(
+            Tool.id == tid,
+            Tool.workspace_id == workspace_id,
+        ).first()
         if tool is None:
             continue
         related = [vl.wl(vl.sanitize(n.title, f"Nota-{n.id}")) for n in tool.tools]
@@ -126,21 +145,38 @@ def _sync_herramientas(db: Session, ids: list[int], resultado: dict) -> None:
             "fecha_actualizacion": tool.updated_at or tool.created_at,
         }
         base, body = vl.build_herramienta(fields, related)
-        _escribir(resultado, "herramienta", f"herramienta-{tool.id}", base, body)
+        _escribir(resultado, "herramienta", f"herramienta-{tool.id}", base, body, vault_dir)
 
 
-def _sync_comandos(db: Session, ids: list[int], resultado: dict) -> None:
+def _sync_comandos(
+    db: Session,
+    ids: list[int],
+    resultado: dict,
+    workspace_id: int,
+    vault_dir: Path,
+) -> None:
     for cid in ids:
-        cmd = db.get(Command, cid)
+        cmd = db.query(Command).filter(
+            Command.id == cid,
+            Command.workspace_id == workspace_id,
+        ).first()
         if cmd is None:
             continue
         related = []
         if cmd.note_id:
-            nota = db.get(Note, cmd.note_id)
+            nota = db.query(Note).filter(
+                Note.id == cmd.note_id,
+                Note.workspace_id == workspace_id,
+            ).first()
             if nota is not None:
                 related.append(vl.wl(vl.sanitize(nota.title, f"Nota-{nota.id}")))
         if cmd.tool_name:
-            tool = db.execute(select(Tool).where(Tool.name.ilike(cmd.tool_name))).scalars().first()
+            tool = db.execute(
+                select(Tool).where(
+                    Tool.workspace_id == workspace_id,
+                    Tool.name.ilike(cmd.tool_name),
+                )
+            ).scalars().first()
             if tool is not None:
                 related.append(vl.wl(vl.sanitize(tool.name, f"Herramienta-{tool.id}")))
 
@@ -155,17 +191,31 @@ def _sync_comandos(db: Session, ids: list[int], resultado: dict) -> None:
             "fecha_actualizacion": cmd.created_at,
         }
         base, body = vl.build_comando(fields, related)
-        _escribir(resultado, "comando", f"comando-{cmd.id}", base, body)
+        _escribir(resultado, "comando", f"comando-{cmd.id}", base, body, vault_dir)
 
 
-def _sync_cves(db: Session, ids: list[str], resultado: dict) -> None:
+def _sync_cves(
+    db: Session,
+    ids: list[str],
+    resultado: dict,
+    workspace_id: int,
+    vault_dir: Path,
+) -> None:
     for cve_id in ids:
-        cve = db.execute(select(CVE).where(CVE.cve_id == cve_id)).scalars().first()
+        cve = db.execute(
+            select(CVE).where(
+                CVE.workspace_id == workspace_id,
+                CVE.cve_id == cve_id,
+            )
+        ).scalars().first()
         if cve is None:
             continue
         related = []
         if cve.note_id:
-            nota = db.get(Note, cve.note_id)
+            nota = db.query(Note).filter(
+                Note.id == cve.note_id,
+                Note.workspace_id == workspace_id,
+            ).first()
             if nota is not None:
                 related.append(vl.wl(vl.sanitize(nota.title, f"Nota-{nota.id}")))
 
@@ -179,13 +229,22 @@ def _sync_cves(db: Session, ids: list[str], resultado: dict) -> None:
             "fecha_actualizacion": cve.created_at,
         }
         base, body = vl.build_cve(fields, related)
-        _escribir(resultado, "cve", f"cve-{cve.cve_id}", base, body)
+        _escribir(resultado, "cve", f"cve-{cve.cve_id}", base, body, vault_dir)
 
 
-def _sync_mitre(db: Session, ids: list[str], resultado: dict) -> None:
+def _sync_mitre(
+    db: Session,
+    ids: list[str],
+    resultado: dict,
+    workspace_id: int,
+    vault_dir: Path,
+) -> None:
     for tecnica_id in ids:
         filas = db.execute(
-            select(MitreTechnique).where(MitreTechnique.technique_id == tecnica_id)
+            select(MitreTechnique).where(
+                MitreTechnique.workspace_id == workspace_id,
+                MitreTechnique.technique_id == tecnica_id,
+            )
         ).scalars().all()
         if not filas:
             continue
@@ -197,7 +256,10 @@ def _sync_mitre(db: Session, ids: list[str], resultado: dict) -> None:
 
         related = []
         for nid in note_ids:
-            nota = db.get(Note, nid)
+            nota = db.query(Note).filter(
+                Note.id == nid,
+                Note.workspace_id == workspace_id,
+            ).first()
             if nota is not None:
                 related.append(vl.wl(vl.sanitize(nota.title, f"Nota-{nota.id}")))
 
@@ -209,11 +271,25 @@ def _sync_mitre(db: Session, ids: list[str], resultado: dict) -> None:
             "fecha_actualizacion": None,
         }
         base, body = vl.build_tecnica_mitre(fields, related)
-        _escribir(resultado, "tecnica-mitre", f"tecnica-mitre-{tecnica_id}", base, body)
+        _escribir(
+            resultado,
+            "tecnica-mitre",
+            f"tecnica-mitre-{tecnica_id}",
+            base,
+            body,
+            vault_dir,
+        )
 
 
-def _escribir(resultado: dict, tipo: str, entity_id: str, base: str, body: str) -> None:
-    relativa, accion, borrada = vl.write_synced(VAULT_DIR, tipo, entity_id, base, body)
+def _escribir(
+    resultado: dict,
+    tipo: str,
+    entity_id: str,
+    base: str,
+    body: str,
+    vault_dir: Path,
+) -> None:
+    relativa, accion, borrada = vl.write_synced(vault_dir, tipo, entity_id, base, body)
     if accion == "creada":
         resultado["notas_creadas"].append(relativa)
     else:
@@ -231,18 +307,19 @@ except Exception:
     progreso = None
 
 
-def _procesar(datos: IdsSync) -> dict:
+def _procesar(datos: IdsSync, workspace_id: int) -> dict:
     if progreso:
-        progreso.set_paso("obsi")
+        progreso.set_paso("obsi", workspace_id)
     resultado: dict = {"notas_creadas": [], "notas_actualizadas": [], "notas_borradas": []}
     db = SessionLocal()
+    vault_dir = VAULT_DIR / f"workspace-{workspace_id}"
     try:
         if datos.nota_id is not None:
-            _sync_nota(db, datos.nota_id, resultado)
-        _sync_herramientas(db, datos.herramientas_ids, resultado)
-        _sync_comandos(db, datos.comandos_ids, resultado)
-        _sync_cves(db, datos.cves_ids, resultado)
-        _sync_mitre(db, datos.mitre_ids, resultado)
+            _sync_nota(db, datos.nota_id, resultado, workspace_id, vault_dir)
+        _sync_herramientas(db, datos.herramientas_ids, resultado, workspace_id, vault_dir)
+        _sync_comandos(db, datos.comandos_ids, resultado, workspace_id, vault_dir)
+        _sync_cves(db, datos.cves_ids, resultado, workspace_id, vault_dir)
+        _sync_mitre(db, datos.mitre_ids, resultado, workspace_id, vault_dir)
     except Exception:
         # No se toca la BBDD en ningun momento (solo lectura): el vault puede
         # haber quedado con una escritura parcial, pero eso no arriesga los
@@ -256,8 +333,11 @@ def _procesar(datos: IdsSync) -> dict:
 
 
 @router.post("/sync")
-async def sync(datos: IdsSync):
+async def sync(
+    datos: IdsSync,
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Entrada de Agente-BBDD (o de un reintento aislado desde el frontend):
     ids ya confirmados en SQLite que hay que reflejar en el vault de Obsidian.
     """
-    return _procesar(datos)
+    return _procesar(datos, workspace_id)

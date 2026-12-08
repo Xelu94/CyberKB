@@ -44,11 +44,15 @@ Cuando estudias o trabajas en ciberseguridad acumulas cientos de notas, PDFs, v�
 CyberKB se compone de cuatro piezas que funcionan en la misma máquina:
 
 - **Interfaz web** — una página que se abre en el navegador (`index.html`, vanilla JS + D3.js, sin dependencias de compilación) desde la que se accede a todas las funciones.
-- **Servidor de aplicación** — FastAPI. `main.py` es el punto de composición (configuración, ciclo de vida, servicio de la interfaz); la lógica de cada dominio vive en **12 routers independientes** bajo `layers/routers/` (notas, análisis, OSINT, herramientas, comandos, CVEs, MITRE, grafo, auditorías, chat, settings, forense).
+- **Servidor de aplicación** — FastAPI. `main.py` es el punto de composición (configuración, ciclo de vida, servicio de la interfaz); la lógica de cada dominio vive en routers independientes bajo `layers/routers/` (notas, análisis, OSINT, herramientas, comandos, CVEs, MITRE, grafo, auditorías, chat, settings, forense y workspaces).
 - **Cadena de agentes** — cinco agentes especializados que procesan cada documento o vídeo importado (ver más abajo).
 - **Base de datos** — un fichero SQLite local, creado automáticamente en el primer arranque.
 
 El análisis de contenido lo realiza Claude (Anthropic); la transcripción de vídeo puede usar Whisper (OpenAI) como alternativa. Las consultas de OSINT e inteligencia de amenazas se hacen contra servicios públicos, algunos de los cuales requieren clave de API propia.
+
+### Aislamiento por workspace
+
+Las rutas de datos de la API requieren `workspace_id` como parámetro de consulta. El servidor comprueba la pertenencia usando la sesión autenticada; los identificadores enviados en JSON no determinan el workspace de escritura. El selector y el envío de ese parámetro desde la interfaz web se implementarán en la fase de frontend. Las claves de API configuradas en `/api/settings` siguen siendo globales a la instancia, no específicas de cada workspace.
 
 ### La cadena de agentes
 
@@ -103,8 +107,8 @@ Tras la etapa fundacional en solitario (versiones v3 → v5.8, ver [Historial de
 - **OSINT** — las 19 herramientas revisadas una por una: descripciones fieles a lo que devuelven de verdad, aviso de qué clave de API necesita cada una.
 - **Enumeración** — constructor de Nmap rehecho con objetivo global (rellena la IP en todos los comandos a la vez) y buscador de exploits por versión detectada.
 - **Vulnerabilidades Web** — fichas reorganizadas por OWASP Top 10; el generador de SQLi pasó de una lista de payloads a un asistente por fases (detectar → tipo → columnas → explotar) con payloads ciegos (booleanos y por tiempo) adaptados a cada motor de base de datos.
-- **Herramientas** — catálogo base sembrado una sola vez (no reaparece si lo borras) y contador de menciones en vez de duplicar una herramienta ya detectada.
-- **Reorganización del servidor** — `main.py` pasó de concentrar toda la lógica (≈1.400 líneas, 57 rutas) a ser solo el punto de composición (≈540 líneas), con el resto repartido en 12 routers independientes por dominio bajo `layers/`, migrado de forma incremental sin cambiar ninguna URL de la interfaz.
+- **Herramientas** — catálogo base sembrado independientemente en cada workspace y contador de menciones en vez de duplicar una herramienta ya detectada.
+- **Reorganización del servidor** — `main.py` pasó de concentrar toda la lógica (≈1.400 líneas, 57 rutas) a ser solo el punto de composición (≈540 líneas), con el resto repartido en 13 routers independientes por dominio bajo `layers/`, migrado de forma incremental sin cambiar ninguna URL de la interfaz.
 - **Cadena de agentes** — construida como las cinco piezas independientes descritas arriba (Cinéfilo, Escritor, Agrupador, Agente-BBDD, Obsi) e integrada con el flujo de subida de documentos, el progreso en vivo y el vault de Obsidian.
 
 ---
@@ -319,8 +323,8 @@ build.bat
 CyberKB/
 ├── main.py                    # Punto de composición FastAPI: config, ciclo de vida, routers
 ├── layers/
-│   ├── routers/                # 12 routers por dominio (notes, analyze, osint, tools,
-│   │                            #  commands, cves, mitre, graph, audits, chat, settings, forensic)
+│   ├── routers/                # Routers por dominio (notes, analyze, osint, tools,
+│   │                            #  commands, cves, mitre, graph, audits, chat, settings, forensic, workspaces)
 │   └── routers_functions.py    # Funciones auxiliares compartidas entre routers
 ├── models.py                  # Modelos SQLAlchemy (Note, Command, Tool, CVE, MitreTechnique…)
 ├── database.py                 # Configuración SQLite
@@ -351,7 +355,7 @@ CyberKB/
 
 ## Stack tecnológico
 
-- **Backend**: FastAPI (arquitectura por capas, 12 routers) · Uvicorn · SQLAlchemy · SQLite
+- **Backend**: FastAPI (arquitectura por capas) · Uvicorn · SQLAlchemy · SQLite
 - **IA**: Anthropic Claude (análisis, extracción de entidades, informes, síntesis forense) · OpenAI Whisper (transcripción de vídeo, opcional)
 - **Cadena de agentes**: 5 agentes especializados en ingesta — ver [Arquitectura](#arquitectura)
 - **Grafo de conocimiento**: D3.js v7 (vista interna) + vault de Obsidian (grafo nativo externo, sin coste de IA)

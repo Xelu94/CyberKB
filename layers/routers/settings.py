@@ -1,8 +1,9 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 import os
 
 from layers.routers_functions import _read_env_file, _mask, _write_env_file, load_dotenv, _runtime_dir, SettingsIn
+from layers.workspace_auth import get_current_workspace_id
 
 
 router = APIRouter()
@@ -24,7 +25,7 @@ SETTINGS_KEYS = [
 
 
 @router.get("/api/settings")
-def get_settings():
+def get_settings(workspace_id: int = Depends(get_current_workspace_id)):
     pairs = _read_env_file()
     result = {}
     for k in SETTINGS_KEYS:
@@ -40,7 +41,10 @@ load_dotenv(dotenv_path=RUNTIME_DIR / ".env", encoding="utf-8", override=True)
 
 
 @router.post("/api/settings")
-def save_settings(data: SettingsIn):
+def save_settings(
+    data: SettingsIn,
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     # Only allow whitelisted keys
     filtered = {k: v for k, v in data.keys.items() if k in SETTINGS_KEYS}
     if not filtered:

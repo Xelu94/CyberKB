@@ -30,9 +30,10 @@ from xml.sax.saxutils import escape
 
 import anthropic
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from layers.workspace_auth import get_current_workspace_id
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -172,14 +173,25 @@ def _a_pdf(destino: Path, titulo: str, resumen: str, origen: str, fecha: str) ->
     doc.build(piezas)
 
 
-def _enviar_a_agrupador(payload: dict) -> dict | None:
+def _enviar_a_agrupador(
+    payload: dict,
+    workspace_id: int,
+    cookie_header: str | None,
+) -> dict | None:
     """Devuelve la respuesta del Agrupador (que ya trae propagado `obsi_entregado`
     y los ids), o None si no llego."""
     if not AGRUPADOR_URL:
         return None
     try:
+        headers = {}
+        if cookie_header and httpx.URL(AGRUPADOR_URL).host in {"localhost", "127.0.0.1", "::1"}:
+            headers["cookie"] = cookie_header
         respuesta = httpx.post(
-            AGRUPADOR_URL, json=payload, timeout=LIMITES["timeout_agrupador_segundos"]
+            AGRUPADOR_URL,
+            params={"workspace_id": workspace_id},
+            json=payload,
+            headers=headers,
+            timeout=LIMITES["timeout_agrupador_segundos"],
         )
         respuesta.raise_for_status()
         return respuesta.json()
@@ -195,9 +207,15 @@ except Exception:
     progreso = None
 
 
-def _procesar(texto: str, origen: Literal["app", "cinefilo"], nombre: str) -> dict:
+def _procesar(
+    texto: str,
+    origen: Literal["app", "cinefilo"],
+    nombre: str,
+    workspace_id: int,
+    cookie_header: str | None = None,
+) -> dict:
     if progreso:
-        progreso.set_paso("escritor")
+        progreso.set_paso("escritor", workspace_id)
     # El recuento va sobre el texto sin espacios: un PDF que solo tiene saltos de
     # linea suma miles de caracteres y llegaria a pagar una llamada al modelo.
     visibles = _visibles(texto)
@@ -218,13 +236,15 @@ def _procesar(texto: str, origen: Literal["app", "cinefilo"], nombre: str) -> di
 
     resumen_id = uuid.uuid4().hex
     fecha = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    workspace_dir = SALIDA_DIR / f"workspace-{workspace_id}"
 
     try:
-        (SALIDA_DIR / f"{resumen_id}.txt").write_text(
+        workspace_dir.mkdir(parents=True, exist_ok=True)
+        (workspace_dir / f"{resumen_id}.txt").write_text(
             f"{analisis['titulo']}\n\n{analisis['resumen']}\n", encoding="utf-8"
         )
         _a_pdf(
-            SALIDA_DIR / f"{resumen_id}.pdf",
+            workspace_dir / f"{resumen_id}.pdf",
             analisis["titulo"],
             analisis["resumen"],
             origen,
@@ -244,14 +264,14 @@ def _procesar(texto: str, origen: Literal["app", "cinefilo"], nombre: str) -> di
         "caracteres_originales": len(texto),
         "caracteres_resumen": len(analisis["resumen"]),
     }
-    (SALIDA_DIR / f"{resumen_id}.json").write_text(
+    (workspace_dir / f"{resumen_id}.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    agr = _enviar_a_agrupador(payload)
+    agr = _enviar_a_agrupador(payload, workspace_id, cookie_header)
     resultado = {
         **payload,
-        "pdf_url": f"/api/escritor/pdf/{resumen_id}",
+        "pdf_url": f"/api/escritor/pdf/{resumen_id}?workspace_id={workspace_id}",
         "agrupador_entregado": agr is not None,
     }
     if agr is not None:
@@ -262,7 +282,12 @@ def _procesar(texto: str, origen: Literal["app", "cinefilo"], nombre: str) -> di
 
 
 @router.post("/resumen")
-def resumir_desde_app(file: UploadFile = File(...), titulo: str | None = Form(None)):
+def resumir_desde_app(
+    request: Request,
+    file: UploadFile = File(...),
+    titulo: str | None = Form(None),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Entrada de la app: el usuario sube un documento."""
     ext = Path(file.filename).suffix.lower()
     if ext not in EXTENSIONES:
@@ -278,22 +303,41 @@ def resumir_desde_app(file: UploadFile = File(...), titulo: str | None = Form(No
     finally:
         destino.unlink(missing_ok=True)
 
-    return _procesar(texto, "app", titulo or file.filename)
+    return _procesar(
+        texto,
+        "app",
+        titulo or file.filename,
+        workspace_id,
+        request.headers.get("cookie"),
+    )
 
 
 @router.post("/resumen-agente")
-def resumir_desde_cinefilo(data: TextoAgente):
+def resumir_desde_cinefilo(
+    data: TextoAgente,
+    request: Request,
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Entrada del agente Cinefilo: texto ya extraido.
 
     Sincrono: llama de vuelta a Agrupador en este mismo servidor. Ver la nota
     en `cinefilo.transcribir` sobre por que no puede ser `async def`.
     """
-    return _procesar(data.texto, "cinefilo", data.titulo or data.origen_id or "cinefilo")
+    return _procesar(
+        data.texto,
+        "cinefilo",
+        data.titulo or data.origen_id or "cinefilo",
+        workspace_id,
+        request.headers.get("cookie"),
+    )
 
 
 @router.get("/pdf/{resumen_id}")
-async def descargar_pdf(resumen_id: str):
-    ruta = SALIDA_DIR / f"{resumen_id}.pdf"
+async def descargar_pdf(
+    resumen_id: str,
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    ruta = SALIDA_DIR / f"workspace-{workspace_id}" / f"{resumen_id}.pdf"
     if not resumen_id.isalnum() or not ruta.is_file():
         raise HTTPException(404, "Resumen no encontrado")
     return FileResponse(ruta, media_type="application/pdf", filename=f"resumen_{resumen_id}.pdf")

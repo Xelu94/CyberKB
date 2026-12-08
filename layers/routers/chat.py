@@ -7,27 +7,47 @@ import claude_service as ai
 from datetime import datetime
 
 from layers.routers_functions import _note_dict, _tool_dict, _cmd_dict, _cve_dict, ChatIn
+from layers.workspace_auth import get_current_workspace_id
 
 
 router = APIRouter()
 
 
 @router.post("/api/chat")
-def chat(data: ChatIn, db: Session = Depends(get_db)):
-    notes = db.query(Note).order_by(Note.updated_at.desc()).limit(20).all()
+def chat(
+    data: ChatIn,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    notes = (
+        db.query(Note)
+        .filter(Note.workspace_id == workspace_id)
+        .order_by(Note.updated_at.desc())
+        .limit(20)
+        .all()
+    )
     answer = ai.chat_with_context(data.question, [_note_dict(n) for n in notes])
     return {"answer": answer}
 
 
 @router.get("/api/search")
-def global_search(q: str, db: Session = Depends(get_db)):
+def global_search(
+    q: str,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     notes = db.query(Note).filter(
+        Note.workspace_id == workspace_id,
         Note.title.ilike(f"%{q}%") | Note.content.ilike(f"%{q}%")
     ).limit(20).all()
     cmds = db.query(Command).filter(
+        Command.workspace_id == workspace_id,
         Command.command.ilike(f"%{q}%") | Command.description.ilike(f"%{q}%")
     ).limit(10).all()
-    tools = db.query(Tool).filter(Tool.name.ilike(f"%{q}%")).limit(10).all()
+    tools = db.query(Tool).filter(
+        Tool.workspace_id == workspace_id,
+        Tool.name.ilike(f"%{q}%"),
+    ).limit(10).all()
     return {
         "notes": [_note_dict(n) for n in notes],
         "commands": [_cmd_dict(c) for c in cmds],
@@ -36,11 +56,14 @@ def global_search(q: str, db: Session = Depends(get_db)):
 
 
 @router.get("/api/export")
-def export_all(db: Session = Depends(get_db)):
-    notes = db.query(Note).all()
-    tools = db.query(Tool).all()
-    commands = db.query(Command).all()
-    cves = db.query(CVE).all()
+def export_all(
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    notes = db.query(Note).filter(Note.workspace_id == workspace_id).all()
+    tools = db.query(Tool).filter(Tool.workspace_id == workspace_id).all()
+    commands = db.query(Command).filter(Command.workspace_id == workspace_id).all()
+    cves = db.query(CVE).filter(CVE.workspace_id == workspace_id).all()
     return {
         "export_date": datetime.utcnow().isoformat(),
         "version": "3.0",

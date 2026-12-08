@@ -23,7 +23,7 @@ import os
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -42,6 +42,7 @@ from models import (
     Tool,
     entity_note_map,
 )
+from layers.workspace_auth import get_current_workspace_id
 
 BASE_DIR = Path(__file__).resolve().parent
 CFG = json.loads((BASE_DIR / "config.json").read_text(encoding="utf-8"))
@@ -109,7 +110,7 @@ def _fusionar(fila, campo: str, valor) -> None:
 # ----------------------------------------------------------------------- tablas
 
 
-def _nota(db: Session, datos: Agrupacion) -> Note:
+def _nota(db: Session, datos: Agrupacion, workspace_id: int) -> Note:
     """Crea o actualiza la nota. Es la fila de la que cuelga todo lo demas."""
     titulo = _texto(datos.titulo, LONGITUDES["note_title"]) or "Sin titulo"
     fichero = _texto(datos.archivo_original, 500) or None
@@ -118,11 +119,16 @@ def _nota(db: Session, datos: Agrupacion) -> Note:
     # notes no tiene restriccion UNIQUE, asi que la identidad se reconstruye con
     # titulo y fichero de origen: es lo que hace idempotente un reintento.
     fila = db.execute(
-        select(Note).where(Note.title == titulo, Note.source_file == fichero)
+        select(Note).where(
+            Note.workspace_id == workspace_id,
+            Note.title == titulo,
+            Note.source_file == fichero,
+        )
     ).scalars().first()
 
     if fila is None:
         fila = Note(
+            workspace_id=workspace_id,
             title=titulo,
             content=datos.resumen,
             category=_texto(datos.category, LONGITUDES["note_category"]) or "teoria",
@@ -183,11 +189,15 @@ def _herramientas(db: Session, nota: Note, datos: Agrupacion) -> list[int]:
         url, tipo = _catalogo(nombre, _texto(bruto.get("tool_type")))
 
         fila = db.execute(
-            select(Tool).where(Tool.name.ilike(nombre))
+            select(Tool).where(
+                Tool.workspace_id == nota.workspace_id,
+                Tool.name.ilike(nombre),
+            )
         ).scalars().first()
 
         if fila is None:
             fila = Tool(
+                workspace_id=nota.workspace_id,
                 name=nombre,
                 url=url,
                 description=_texto(bruto.get("description")) or None,
@@ -232,13 +242,18 @@ def _comandos(db: Session, nota: Note, datos: Agrupacion) -> list[int]:
             continue
 
         fila = db.execute(
-            select(Command).where(Command.command == linea, Command.note_id == nota.id)
+            select(Command).where(
+                Command.workspace_id == nota.workspace_id,
+                Command.command == linea,
+                Command.note_id == nota.id,
+            )
         ).scalars().first()
 
         banderas = json.dumps(bruto.get("flags") or [], ensure_ascii=False)
 
         if fila is None:
             fila = Command(
+                workspace_id=nota.workspace_id,
                 command=linea,
                 description=_texto(bruto.get("description")) or None,
                 tool_name=_texto(bruto.get("tool_name"), LONGITUDES["command_tool_name"]) or None,
@@ -279,11 +294,15 @@ def _cves(db: Session, nota: Note, datos: Agrupacion) -> list[str]:
         puntos = puntos if isinstance(puntos, (int, float)) and 0 <= puntos <= 10 else None
 
         fila = db.execute(
-            select(CVE).where(CVE.cve_id == identificador)
+            select(CVE).where(
+                CVE.workspace_id == nota.workspace_id,
+                CVE.cve_id == identificador,
+            )
         ).scalars().first()
 
         if fila is None:
             fila = CVE(
+                workspace_id=nota.workspace_id,
                 cve_id=identificador,
                 title=_texto(bruto.get("title"), LONGITUDES["cve_title"]) or None,
                 description=_texto(bruto.get("description")) or None,
@@ -324,6 +343,7 @@ def _mitre(db: Session, nota: Note, datos: Agrupacion) -> list[str]:
 
         fila = db.execute(
             select(MitreTechnique).where(
+                MitreTechnique.workspace_id == nota.workspace_id,
                 MitreTechnique.technique_id == identificador,
                 MitreTechnique.note_id == nota.id,
             )
@@ -335,6 +355,7 @@ def _mitre(db: Session, nota: Note, datos: Agrupacion) -> list[str]:
 
         if fila is None:
             fila = MitreTechnique(
+                workspace_id=nota.workspace_id,
                 note_id=nota.id,
                 technique_id=identificador,
                 technique_name=nombre or None,
@@ -363,11 +384,15 @@ def _entidades(db: Session, nota: Note, datos: Agrupacion) -> dict[str, GraphEnt
             continue
 
         fila = db.execute(
-            select(GraphEntity).where(GraphEntity.name.ilike(nombre))
+            select(GraphEntity).where(
+                GraphEntity.workspace_id == nota.workspace_id,
+                GraphEntity.name.ilike(nombre),
+            )
         ).scalars().first()
 
         if fila is None:
             fila = GraphEntity(
+                workspace_id=nota.workspace_id,
                 name=nombre,
                 entity_type=_texto(bruto.get("type"), LONGITUDES["entity_type"]) or "concept",
                 description=_texto(bruto.get("description")) or None,
@@ -384,19 +409,31 @@ def _entidades(db: Session, nota: Note, datos: Agrupacion) -> dict[str, GraphEnt
 
         vinculo = db.execute(
             select(entity_note_map).where(
+                entity_note_map.c.workspace_id == nota.workspace_id,
                 entity_note_map.c.entity_id == fila.id,
                 entity_note_map.c.note_id == nota.id,
             )
         ).first()
         if vinculo is None:
-            db.execute(entity_note_map.insert().values(entity_id=fila.id, note_id=nota.id))
+            db.execute(
+                entity_note_map.insert().values(
+                    workspace_id=nota.workspace_id,
+                    entity_id=fila.id,
+                    note_id=nota.id,
+                )
+            )
 
         mapa[nombre.lower()] = fila
 
     return mapa
 
 
-def _relaciones(db: Session, mapa: dict[str, GraphEntity], pares: list[list[str]]) -> int:
+def _relaciones(
+    db: Session,
+    mapa: dict[str, GraphEntity],
+    pares: list[list[str]],
+    workspace_id: int,
+) -> int:
     """El UNIQUE es (entity_a_id, entity_b_id), que no es simetrico: hay que
     ordenar el par por id o la misma arista entra dos veces del reves."""
     tocadas = 0
@@ -409,7 +446,13 @@ def _relaciones(db: Session, mapa: dict[str, GraphEntity], pares: list[list[str]
             continue
         a = mapa.get(_texto(par[0]).lower())
         b = mapa.get(_texto(par[1]).lower())
-        if a is None or b is None or a.id == b.id:
+        if (
+            a is None
+            or b is None
+            or a.id == b.id
+            or a.workspace_id != workspace_id
+            or b.workspace_id != workspace_id
+        ):
             continue
 
         menor, mayor = min(a.id, b.id), max(a.id, b.id)
@@ -419,13 +462,21 @@ def _relaciones(db: Session, mapa: dict[str, GraphEntity], pares: list[list[str]
 
         fila = db.execute(
             select(EntityRelation).where(
+                EntityRelation.workspace_id == workspace_id,
                 EntityRelation.entity_a_id == menor,
                 EntityRelation.entity_b_id == mayor,
             )
         ).scalars().first()
 
         if fila is None:
-            db.add(EntityRelation(entity_a_id=menor, entity_b_id=mayor, weight=1))
+            db.add(
+                EntityRelation(
+                    workspace_id=workspace_id,
+                    entity_a_id=menor,
+                    entity_b_id=mayor,
+                    weight=1,
+                )
+            )
         elif INCREMENTAR:
             fila.weight = (fila.weight or 0) + 1
         tocadas += 1
@@ -437,7 +488,7 @@ def _relaciones(db: Session, mapa: dict[str, GraphEntity], pares: list[list[str]
 # ---------------------------------------------------------------------- entrega
 
 
-def _entregar_obsi(payload: dict) -> bool:
+def _entregar_obsi(payload: dict, workspace_id: int, cookie_header: str | None) -> bool:
     """Avisa a Obsi de que hay filas nuevas/actualizadas que sincronizar en el
     vault. Fallo blando (ver Editor/Obsi/DECISIONES_OBSI.md §7): la BBDD ya esta
     guardada, que Obsi no responda no invalida el trabajo de este agente ni debe
@@ -446,7 +497,16 @@ def _entregar_obsi(payload: dict) -> bool:
     if not OBSI_URL:
         return False
     try:
-        respuesta = httpx.post(OBSI_URL, json=payload, timeout=OBSI_TIMEOUT)
+        headers = {}
+        if cookie_header and httpx.URL(OBSI_URL).host in {"localhost", "127.0.0.1", "::1"}:
+            headers["cookie"] = cookie_header
+        respuesta = httpx.post(
+            OBSI_URL,
+            params={"workspace_id": workspace_id},
+            json=payload,
+            headers=headers,
+            timeout=OBSI_TIMEOUT,
+        )
         respuesta.raise_for_status()
         return True
     except httpx.HTTPError:
@@ -462,18 +522,22 @@ except Exception:
     progreso = None
 
 
-def _procesar(datos: Agrupacion) -> dict:
+def _procesar(
+    datos: Agrupacion,
+    workspace_id: int,
+    cookie_header: str | None = None,
+) -> dict:
     if progreso:
-        progreso.set_paso("bbdd")
+        progreso.set_paso("bbdd", workspace_id)
     db = SessionLocal()
     try:
-        nota = _nota(db, datos)
+        nota = _nota(db, datos, workspace_id)
         herramientas_ids = _herramientas(db, nota, datos)
         comandos_ids = _comandos(db, nota, datos)
         cves_ids = _cves(db, nota, datos)
         mitre_ids = _mitre(db, nota, datos)
         mapa = _entidades(db, nota, datos)
-        relaciones = _relaciones(db, mapa, datos.relations)
+        relaciones = _relaciones(db, mapa, datos.relations, workspace_id)
 
         db.commit()
         # Capturado como valor plano ANTES de cerrar la sesion: tras el commit,
@@ -510,15 +574,19 @@ def _procesar(datos: Agrupacion) -> dict:
         "mitre": len(mitre_ids),
         "entidades": len(mapa),
         "relaciones": relaciones,
-        "obsi_entregado": _entregar_obsi(ids_obsi),
+        "obsi_entregado": _entregar_obsi(ids_obsi, workspace_id, cookie_header),
     }
 
 
 @router.post("/ingesta")
-def ingesta(datos: Agrupacion):
+def ingesta(
+    datos: Agrupacion,
+    request: Request,
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Entrada del Agrupador: la agrupacion lista para repartir entre tablas.
 
     Sincrono: llama de vuelta a Obsi en este mismo servidor. Ver la nota en
     `cinefilo.transcribir` sobre por que no puede ser `async def`.
     """
-    return _procesar(datos)
+    return _procesar(datos, workspace_id, request.headers.get("cookie"))

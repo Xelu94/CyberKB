@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from layers.auth import get_current_user
+from layers.workspace_seeds import seed_workspace
 from models import User, Workspace, WorkspaceMember
 
 from pydantic import BaseModel, Field, field_validator
@@ -62,6 +63,7 @@ def register(data: RegisterIn, request: Request, db: Session = Depends(get_db)):
                 role="owner",
             )
         )
+        seed_workspace(db, workspace.id)
         db.commit()
         db.refresh(user)
     except IntegrityError as exc:

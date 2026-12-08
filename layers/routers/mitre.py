@@ -7,15 +7,24 @@ import re
 
 # Catálogo de referencia ATT&CK (helper compartido con _persist_mitre)
 from layers.routers_functions import _MITRE_REF, _MITRE_REF_BY_ID
+from layers.workspace_auth import get_current_workspace_id
 
 
 router = APIRouter()
 
 
 @router.get("/api/mitre")
-def list_mitre(db: Session = Depends(get_db)):
+def list_mitre(
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Return all MITRE techniques grouped by tactic."""
-    rows = db.query(MitreTechnique).order_by(MitreTechnique.tactic, MitreTechnique.technique_id).all()
+    rows = (
+        db.query(MitreTechnique)
+        .filter(MitreTechnique.workspace_id == workspace_id)
+        .order_by(MitreTechnique.tactic, MitreTechnique.technique_id)
+        .all()
+    )
     grouped: dict = {}
     for r in rows:
         tactic = r.tactic or "Uncategorized"
@@ -31,9 +40,13 @@ def list_mitre(db: Session = Depends(get_db)):
 
 
 @router.get("/api/mitre/search")
-def search_mitre(q: str = "", db: Session = Depends(get_db)):
+def search_mitre(
+    q: str = "",
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Search MITRE techniques by ID, name or tactic."""
-    query = db.query(MitreTechnique)
+    query = db.query(MitreTechnique).filter(MitreTechnique.workspace_id == workspace_id)
     if q:
         like = f"%{q}%"
         query = query.filter(
@@ -57,7 +70,11 @@ def search_mitre(q: str = "", db: Session = Depends(get_db)):
 
 
 @router.get("/api/mitre/reference")
-def mitre_reference(q: str = "", limit: int = 40):
+def mitre_reference(
+    q: str = "",
+    limit: int = 40,
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """[Módulo MITRE] Busca en el catálogo de referencia ATT&CK (local) por ID
     (T1055), nombre o táctica. Alimenta el buscador de "añadir técnica". Prioriza
     las coincidencias de ID/nombre sobre las de táctica."""
@@ -86,7 +103,11 @@ class MitreCreate(BaseModel):
 
 
 @router.post("/api/mitre", status_code=201)
-def create_mitre(data: MitreCreate, db: Session = Depends(get_db)):
+def create_mitre(
+    data: MitreCreate,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """[Módulo MITRE] Añade una técnica a la KB desde el buscador de referencia.
     Rellena nombre/táctica/descripción desde el catálogo. Upsert por technique_id
     de las añadidas a mano (note_id NULL): si ya está, no la duplica."""
@@ -97,10 +118,12 @@ def create_mitre(data: MitreCreate, db: Session = Depends(get_db)):
     if not ref:
         raise HTTPException(404, f"{tid} no está en el catálogo de referencia ATT&CK")
     existing = db.query(MitreTechnique).filter(
+        MitreTechnique.workspace_id == workspace_id,
         MitreTechnique.technique_id == tid, MitreTechnique.note_id.is_(None)).first()
     if existing:
         return {"created": False, "id": existing.id, "technique_id": tid}
     mt = MitreTechnique(
+        workspace_id=workspace_id,
         note_id=None, technique_id=tid, technique_name=ref["name"],
         tactic=(ref.get("tactics") or [None])[0], context_snippet=ref.get("desc"))
     db.add(mt); db.commit(); db.refresh(mt)
@@ -108,12 +131,19 @@ def create_mitre(data: MitreCreate, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/mitre/technique/{tid}", status_code=204)
-def delete_mitre_technique(tid: str, db: Session = Depends(get_db)):
+def delete_mitre_technique(
+    tid: str,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """[Módulo MITRE] Quita una técnica del módulo POR COMPLETO: borra todas sus
     filas (vengan de notas o añadidas a mano). Es lo que hace el 🗑 de la tarjeta,
     que en la vista está agregada por técnica (2A)."""
     tid = (tid or "").strip().upper()
-    rows = db.query(MitreTechnique).filter(MitreTechnique.technique_id == tid).all()
+    rows = db.query(MitreTechnique).filter(
+        MitreTechnique.workspace_id == workspace_id,
+        MitreTechnique.technique_id == tid,
+    ).all()
     if not rows:
         raise HTTPException(404, "Técnica no encontrada")
     for r in rows:
@@ -123,9 +153,16 @@ def delete_mitre_technique(tid: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/mitre/{mid}", status_code=204)
-def delete_mitre(mid: int, db: Session = Depends(get_db)):
+def delete_mitre(
+    mid: int,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """[Módulo MITRE] Borra una fila concreta de técnica por su id numérico."""
-    row = db.query(MitreTechnique).filter(MitreTechnique.id == mid).first()
+    row = db.query(MitreTechnique).filter(
+        MitreTechnique.id == mid,
+        MitreTechnique.workspace_id == workspace_id,
+    ).first()
     if not row:
         raise HTTPException(404, "Técnica no encontrada")
     db.delete(row); db.commit()

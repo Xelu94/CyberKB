@@ -27,8 +27,9 @@ from pathlib import Path
 
 import anthropic
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
+from layers.workspace_auth import get_current_workspace_id
 
 BASE_DIR = Path(__file__).resolve().parent
 CFG = json.loads((BASE_DIR / "config.json").read_text(encoding="utf-8"))
@@ -291,13 +292,28 @@ def _validar(bruto: dict) -> dict:
 # ---------------------------------------------------------------------- entrega
 
 
-def _entregar(url: str, timeout: float, payload: dict) -> dict | None:
+def _entregar(
+    url: str,
+    timeout: float,
+    payload: dict,
+    workspace_id: int,
+    cookie_header: str | None,
+) -> dict | None:
     """Devuelve la respuesta de Agente-BBDD (lleva `obsi_entregado` y los ids ya
     confirmados en SQLite), o None si no llego."""
     if not url:
         return None
     try:
-        respuesta = httpx.post(url, json=payload, timeout=timeout)
+        headers = {}
+        if cookie_header and httpx.URL(url).host in {"localhost", "127.0.0.1", "::1"}:
+            headers["cookie"] = cookie_header
+        respuesta = httpx.post(
+            url,
+            params={"workspace_id": workspace_id},
+            json=payload,
+            headers=headers,
+            timeout=timeout,
+        )
         respuesta.raise_for_status()
         return respuesta.json()
     except (httpx.HTTPError, ValueError):
@@ -315,9 +331,13 @@ except Exception:
     progreso = None
 
 
-def _procesar(resumen: ResumenEscritor) -> dict:
+def _procesar(
+    resumen: ResumenEscritor,
+    workspace_id: int,
+    cookie_header: str | None = None,
+) -> dict:
     if progreso:
-        progreso.set_paso("agrupador")
+        progreso.set_paso("agrupador", workspace_id)
     # Sin minimo de caracteres a proposito: la app tambien manda aqui texto corto
     # y concreto (un comando, una CVE, una ficha de herramienta) via /api/analyze,
     # que no tiene por que llegar a ningun umbral de longitud (2026-09-28).
@@ -341,13 +361,21 @@ def _procesar(resumen: ResumenEscritor) -> dict:
 
     try:
         # El nombre es el id del resumen: reintentar sobrescribe en vez de acumular.
-        (SALIDA_DIR / f"{resumen.id}.json").write_text(
+        workspace_dir = SALIDA_DIR / f"workspace-{workspace_id}"
+        workspace_dir.mkdir(parents=True, exist_ok=True)
+        (workspace_dir / f"{resumen.id}.json").write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
         )
     except OSError:
         raise HTTPException(500, ERRORES["generico"])
 
-    bbdd = _entregar(BBDD_URL, CFG["bbdd"]["timeout_segundos"], payload)
+    bbdd = _entregar(
+        BBDD_URL,
+        CFG["bbdd"]["timeout_segundos"],
+        payload,
+        workspace_id,
+        cookie_header,
+    )
     resultado = {**payload, "bbdd_entregado": bbdd is not None}
     if bbdd is not None:
         # Se propaga hacia arriba lo que BBDD sabe del ultimo eslabon (Obsi) y los
@@ -362,10 +390,14 @@ def _procesar(resumen: ResumenEscritor) -> dict:
 
 
 @router.post("/agrupar")
-def agrupar(resumen: ResumenEscritor):
+def agrupar(
+    resumen: ResumenEscritor,
+    request: Request,
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Entrada del Escritor: el resumen ya validado como ciberseguridad.
 
     Sincrono: llama de vuelta a Agente-BBDD en este mismo servidor. Ver la
     nota en `cinefilo.transcribir` sobre por que no puede ser `async def`.
     """
-    return _procesar(resumen)
+    return _procesar(resumen, workspace_id, request.headers.get("cookie"))

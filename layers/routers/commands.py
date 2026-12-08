@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 import claude_service as ai
 from layers.routers_functions import _cmd_dict, CommandIn
+from layers.workspace_auth import get_current_workspace_id
 import json
 from typing import Optional
 
@@ -12,14 +13,25 @@ router = APIRouter()
 
 
 @router.post("/api/commands/cheatsheet")
-def gen_cheatsheet(tool_name: str, db: Session = Depends(get_db)):
-    cmds = db.query(Command).filter(Command.tool_name.ilike(f"%{tool_name}%")).all()
+def gen_cheatsheet(
+    tool_name: str,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
+    cmds = db.query(Command).filter(
+        Command.workspace_id == workspace_id,
+        Command.tool_name.ilike(f"%{tool_name}%"),
+    ).all()
     result = ai.generate_cheatsheet(tool_name, [_cmd_dict(c) for c in cmds])
     return {"tool": tool_name, "cheatsheet": result}
 
 
 @router.post("/api/commands", status_code=201)
-def create_command(data: CommandIn, db: Session = Depends(get_db)):
+def create_command(
+    data: CommandIn,
+    db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
+):
     """Create a single command directly (e.g. from Enum/WebVuln 'Save to KB' button).
 
     INSERT OR IGNORE semantics: if an identical command already exists in the same
@@ -27,13 +39,18 @@ def create_command(data: CommandIn, db: Session = Depends(get_db)):
     """
     existing = (
         db.query(Command)
-        .filter(Command.command == data.command, Command.category == data.category)
+        .filter(
+            Command.workspace_id == workspace_id,
+            Command.command == data.command,
+            Command.category == data.category,
+        )
         .first()
     )
     if existing:
         return _cmd_dict(existing)
 
     c = Command(
+        workspace_id=workspace_id,
         command=data.command,
         description=data.description,
         tool_name=data.tool_name,
@@ -55,8 +72,9 @@ def list_commands(
     tool: Optional[str] = None,
     os: Optional[str] = None,
     db: Session = Depends(get_db),
+    workspace_id: int = Depends(get_current_workspace_id),
 ):
-    q = db.query(Command)
+    q = db.query(Command).filter(Command.workspace_id == workspace_id)
     if tool:
         q = q.filter(Command.tool_name.ilike(f"%{tool}%"))
     if os and os != "all":
