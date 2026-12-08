@@ -24,6 +24,7 @@ from layers.routers.mitre import router as mitre_router
 from layers.routers.notes import router as notes_router
 from layers.routers.osint import router as osint_router
 from layers.routers.tools import router as tools_router
+from layers.routers.workspaces import router as workspaces_router
 from models import (
     AuditProgress,
     Command,
@@ -73,6 +74,7 @@ class WorkspaceDataIsolationTests(unittest.TestCase):
             audits_router,
             chat_router,
             osint_router,
+            workspaces_router,
         ):
             app.include_router(router)
 
@@ -558,6 +560,210 @@ class WorkspaceDataIsolationTests(unittest.TestCase):
             ).status_code,
             200,
         )
+
+    def test_multiple_users_and_groups_only_see_and_change_member_workspace_data(self):
+        juan = self.make_client()
+        juan_id, juan_personal = self.register(juan, "juan_multi")
+        pedro = self.make_client()
+        pedro_id, pedro_personal = self.register(pedro, "pedro_multi")
+        maria = self.make_client()
+        maria_id, maria_personal = self.register(maria, "maria_multi")
+        carlos = self.make_client()
+        _, carlos_personal = self.register(carlos, "carlos_multi")
+
+        def create_group(client, name):
+            response = client.post("/workspaces", json={"name": name})
+            self.assertEqual(response.status_code, 201, response.text)
+            return response.json()["id"]
+
+        juan_group_one = create_group(juan, "Juan group one")
+        juan_group_two = create_group(juan, "Juan group two")
+        maria_group = create_group(maria, "Maria group")
+
+        def add_guest(client, workspace_id, username):
+            response = client.post(
+                f"/workspaces/{workspace_id}/members",
+                json={"username": username},
+            )
+            self.assertEqual(response.status_code, 201, response.text)
+
+        add_guest(juan, juan_group_one, "pedro_multi")
+        add_guest(juan, juan_group_two, "maria_multi")
+        add_guest(maria, maria_group, "pedro_multi")
+
+        workspaces = {
+            "juan": {item["id"]: item for item in juan.get("/workspaces").json()},
+            "pedro": {item["id"]: item for item in pedro.get("/workspaces").json()},
+            "maria": {item["id"]: item for item in maria.get("/workspaces").json()},
+            "carlos": {item["id"]: item for item in carlos.get("/workspaces").json()},
+        }
+        self.assertEqual(
+            {workspace_id: item["role"] for workspace_id, item in workspaces["pedro"].items()},
+            {
+                pedro_personal: "owner",
+                juan_group_one: "guest",
+                maria_group: "guest",
+            },
+        )
+        self.assertNotIn(juan_group_two, workspaces["pedro"])
+        self.assertEqual(
+            {workspace_id: item["role"] for workspace_id, item in workspaces["maria"].items()},
+            {
+                maria_personal: "owner",
+                maria_group: "owner",
+                juan_group_two: "guest",
+            },
+        )
+        self.assertEqual(set(workspaces["carlos"]), {carlos_personal})
+
+        personal_workspaces = {
+            "juan": juan_personal,
+            "pedro": pedro_personal,
+            "maria": maria_personal,
+            "carlos": carlos_personal,
+        }
+        clients = {"juan": juan, "pedro": pedro, "maria": maria, "carlos": carlos}
+        personal_note_ids = {}
+        for username, workspace_id in personal_workspaces.items():
+            response = clients[username].post(
+                "/api/notes",
+                params={"workspace_id": workspace_id},
+                json=self.note_payload(f"{username} private note"),
+            )
+            self.assertEqual(response.status_code, 201, response.text)
+            personal_note_ids[username] = response.json()["id"]
+
+        guest_note = pedro.post(
+            "/api/notes",
+            params={"workspace_id": juan_group_one},
+            json=self.note_payload("Pedro shared note"),
+        )
+        self.assertEqual(guest_note.status_code, 201, guest_note.text)
+        guest_note_id = guest_note.json()["id"]
+        self.assertEqual(
+            juan.get(
+                f"/api/notes/{guest_note_id}",
+                params={"workspace_id": juan_group_one},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            pedro.get(
+                "/api/notes",
+                params={"workspace_id": juan_group_one},
+            ).json()[0]["title"],
+            "Pedro shared note",
+        )
+        self.assertEqual(
+            maria.get(
+                "/api/notes",
+                params={"workspace_id": juan_group_one},
+            ).status_code,
+            404,
+        )
+        updated = juan.put(
+            f"/api/notes/{guest_note_id}",
+            params={"workspace_id": juan_group_one},
+            json=self.note_payload("Juan updated shared note"),
+        )
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(updated.json()["title"], "Juan updated shared note")
+        self.assertEqual(
+            pedro.get(
+                f"/api/notes/{guest_note_id}",
+                params={"workspace_id": juan_group_one},
+            ).json()["title"],
+            "Juan updated shared note",
+        )
+
+        for workspace_id in (juan_personal, juan_group_one):
+            tool = juan.post(
+                "/api/tools",
+                params={"workspace_id": workspace_id},
+                json={"name": "Same name in different workspaces"},
+            )
+            cve = juan.post(
+                "/api/cves",
+                params={"workspace_id": workspace_id},
+                json={"cve_id": "CVE-2025-67890"},
+            )
+            self.assertEqual(tool.status_code, 201, tool.text)
+            self.assertEqual(cve.status_code, 200, cve.text)
+        with self.session_factory() as db:
+            self.assertEqual(
+                db.query(Tool).filter(
+                    Tool.workspace_id.in_([juan_personal, juan_group_one]),
+                    Tool.name == "Same name in different workspaces",
+                ).count(),
+                2,
+            )
+            self.assertEqual(
+                db.query(CVE).filter(
+                    CVE.workspace_id.in_([juan_personal, juan_group_one]),
+                    CVE.cve_id == "CVE-2025-67890",
+                ).count(),
+                2,
+            )
+        self.assertEqual(
+            pedro.delete(
+                f"/api/notes/{guest_note_id}",
+                params={"workspace_id": juan_group_one},
+            ).status_code,
+            204,
+        )
+
+        visible_ids = {
+            "juan": juan_personal,
+            "pedro": juan_group_one,
+            "maria": maria_personal,
+            "carlos": carlos_personal,
+        }
+        for username, visible_workspace_id in visible_ids.items():
+            note_list = clients[username].get(
+                "/api/notes",
+                params={"workspace_id": visible_workspace_id},
+            )
+            self.assertEqual(note_list.status_code, 200, note_list.text)
+            self.assertEqual(
+                {note["title"] for note in note_list.json()},
+                {"juan private note"} if username == "juan" else
+                {"maria private note"} if username == "maria" else
+                {f"{username} private note"} if username == "carlos" else
+                set(),
+            )
+
+        self.assertEqual(
+            pedro.get(
+                f"/api/notes/{personal_note_ids['juan']}",
+                params={"workspace_id": juan_personal},
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            pedro.get(
+                "/api/notes",
+                params={"workspace_id": juan_group_two},
+            ).status_code,
+            404,
+        )
+        shared_search = pedro.get(
+            "/api/search",
+            params={"q": "shared", "workspace_id": juan_group_one},
+        )
+        self.assertEqual(shared_search.status_code, 200, shared_search.text)
+        self.assertEqual(shared_search.json()["notes"], [])
+
+        with self.session_factory() as db:
+            for username, workspace_id in personal_workspaces.items():
+                note = db.query(Note).filter_by(
+                    workspace_id=workspace_id,
+                    title=f"{username} private note",
+                ).one()
+                self.assertEqual(note.workspace_id, workspace_id)
+            self.assertEqual(
+                db.query(Note).filter_by(id=guest_note_id).count(),
+                0,
+            )
 
 
 if __name__ == "__main__":
