@@ -52,7 +52,7 @@ El análisis de contenido lo realiza Claude (Anthropic); la transcripción de v�
 
 ### Aislamiento por workspace
 
-Las rutas de datos de la API requieren `workspace_id` como parámetro de consulta. El servidor comprueba la pertenencia usando la sesión autenticada; los identificadores enviados en JSON no determinan el workspace de escritura. El selector y el envío de ese parámetro desde la interfaz web se implementarán en la fase de frontend. Las claves de API configuradas en `/api/settings` siguen siendo globales a la instancia, no específicas de cada workspace.
+La interfaz carga inicialmente el espacio personal y permite cambiar entre los espacios y grupos disponibles. Las rutas de datos envían `workspace_id` como parámetro de consulta; el servidor comprueba la pertenencia usando la sesión autenticada y no toma el workspace de escritura del JSON. Las claves de API configuradas en `/api/settings` siguen siendo globales a la instancia, no específicas de cada workspace.
 
 ### La cadena de agentes
 

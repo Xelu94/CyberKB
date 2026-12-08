@@ -25,6 +25,8 @@ a{color:var(--blue);text-decoration:none;}a:hover{text-decoration:underline;}
 
 /* TOPBAR */
 .topbar{display:flex;align-items:center;padding:0 14px;height:46px;background:var(--bg2);border-bottom:1px solid var(--border2);gap:10px;flex-shrink:0;position:relative;}
+#workspaceControls{align-items:center;gap:6px;}
+#workspaceControls:not([hidden]){display:flex;}
 .topbar::after{content:'';position:absolute;bottom:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,var(--green),transparent);opacity:.4;}
 .logo{font-family:var(--mono);font-size:14px;font-weight:700;color:var(--green);letter-spacing:2px;white-space:nowrap;text-shadow:0 0 20px rgba(0,255,136,.3);cursor:pointer;user-select:none;}
 .logo:hover{opacity:.85;}
@@ -658,6 +660,11 @@ tr.svc-open-row td{background:rgba(0,170,255,.08);}
   <div class="stat-pill"><b id="stCmds">0</b> cmds</div>
   <div class="stat-pill"><b id="stCVEs">0</b> CVEs</div>
   <div class="flex1"></div>
+  <div id="workspaceControls" hidden>
+    <select id="workspaceSelect" class="sel" aria-label="Espacio de trabajo" onchange="switchWorkspace(this.value)"></select>
+    <span id="workspaceName" class="stat-pill"></span>
+    <button id="manageWorkspacesBtn" class="tb-btn" type="button" onclick="openWorkspaceManager()" hidden>⚙ Grupos</button>
+  </div>
   <span id="authUserLabel" class="stat-pill" hidden></span>
   <button class="tb-btn-api" onclick="openSettingsModal()" title="Configurar API Keys">🔑 API Keys</button>
   <div class="flex1"></div>
@@ -2194,6 +2201,36 @@ export TERM=xterm-256color</pre>
   </div>
 </div>
 
+<div class="overlay" id="workspaceManagerModal">
+  <div class="modal" style="max-width:620px;width:96vw;">
+    <h3>👥 Gestionar grupos</h3>
+    <div style="display:flex;gap:8px;align-items:end;margin:12px 0;">
+      <div style="flex:1">
+        <label for="workspaceNewName">Crear grupo</label>
+        <input id="workspaceNewName" type="text" maxlength="200" placeholder="Nombre del grupo">
+      </div>
+      <button class="btn-green" type="button" onclick="createWorkspace()">Crear</button>
+    </div>
+    <div style="border-top:1px solid var(--border);padding-top:12px;">
+      <label for="workspaceAdminSelect">Mis grupos</label>
+      <select id="workspaceAdminSelect" class="sel" style="width:100%;margin:4px 0 10px" onchange="loadWorkspaceMembers()"></select>
+      <form id="workspaceMemberForm" style="display:flex;gap:8px;align-items:end">
+        <div style="flex:1">
+          <label for="workspaceUsername">Añadir usuario por username</label>
+          <input id="workspaceUsername" type="text" maxlength="32" autocomplete="off">
+        </div>
+        <button class="btn-outline" type="submit">Añadir</button>
+      </form>
+      <div id="workspaceMembers" style="margin-top:10px"></div>
+      <button id="deleteWorkspaceBtn" class="btn-danger" type="button" style="margin-top:12px" onclick="deleteManagedWorkspace()">Eliminar grupo</button>
+    </div>
+    <p id="workspaceManagerMessage" role="status" style="font-size:11px;margin-top:8px;color:var(--text2)"></p>
+    <div class="modal-actions">
+      <button class="btn-outline" type="button" onclick="closeModal('workspaceManagerModal')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
 <script>
 // ─── STATE ────────────────────────────────────────────────────────────────────
 const S = {
@@ -2201,20 +2238,50 @@ const S = {
   currentNote:null,activeTab:'editor',selectedCat:'all',
   osintTool:'whois',chatHistory:[],
   graphGroup:'all',
+  workspaces:[],activeWorkspace:null,workspaceGeneration:0,
 };
 
 // ─── API ──────────────────────────────────────────────────────────────────────
 const API = {
   base: '',
 
+  withWorkspace(path) {
+    if (!path.startsWith('/api/') || path.startsWith('/api/auth/') ||
+        !S.activeWorkspace || /[?&]workspace_id=/.test(path)) return path;
+    return path + (path.includes('?') ? '&' : '?') +
+      'workspace_id=' + encodeURIComponent(S.activeWorkspace.id);
+  },
+
+  url(path) {
+    return this.base + this.withWorkspace(path);
+  },
+
   async request(path, options = {}) {
-    const response = await fetch(this.base + path, {
+    const workspaceId = path.startsWith('/api/') && !path.startsWith('/api/auth/')
+      ? S.activeWorkspace?.id
+      : null;
+    const workspaceGeneration = S.workspaceGeneration;
+    const response = await fetch(this.url(path), {
       credentials: 'same-origin',
       ...options,
     });
 
+    const staleWorkspace = () => workspaceId !== null &&
+      (S.activeWorkspace?.id !== workspaceId ||
+       S.workspaceGeneration !== workspaceGeneration);
+    if (staleWorkspace()) {
+      const error = new Error('Respuesta descartada al cambiar de espacio');
+      error.code = 'STALE_WORKSPACE';
+      throw error;
+    }
+
     if (!response.ok) {
       const raw = await response.text();
+      if (staleWorkspace()) {
+        const error = new Error('Respuesta descartada al cambiar de espacio');
+        error.code = 'STALE_WORKSPACE';
+        throw error;
+      }
       let message = raw || `Error HTTP ${response.status}`;
 
       try {
@@ -2237,7 +2304,13 @@ const API = {
     }
 
     if (response.status === 204) return null;
-    return response.json();
+    const result = await response.json();
+    if (staleWorkspace()) {
+      const error = new Error('Respuesta descartada al cambiar de espacio');
+      error.code = 'STALE_WORKSPACE';
+      throw error;
+    }
+    return result;
   },
 
   get(path) {
@@ -2275,6 +2348,27 @@ const API = {
 const AUTH = { mode: 'login', user: null };
 
 function showAuthScreen(message = '') {
+  AUTH.user = null;
+  S.workspaceGeneration++;
+  S.activeWorkspace = null;
+  S.workspaces = [];
+  S.notes = [];
+  S.tools = [];
+  S.commands = [];
+  S.cves = [];
+  S.stats = {};
+  S.currentNote = null;
+  S.graphData = null;
+  S.auditProgress = {};
+  document.getElementById('workspaceManagerModal').classList.remove('show');
+  document.getElementById('workspaceControls').hidden = true;
+  renderStats();
+  renderSidebar();
+  renderToolsGrid();
+  renderCommands();
+  renderCVEs();
+  document.getElementById('chatMsgs').innerHTML = '';
+  newNote();
   document.getElementById('authScreen').hidden = false;
   document.getElementById('authUserLabel').hidden = true;
   document.getElementById('authLogout').hidden = true;
@@ -2285,6 +2379,7 @@ function showAuthScreen(message = '') {
 
 async function showApplication(user) {
   AUTH.user = user;
+  await refreshWorkspaces(true);
   document.getElementById('authScreen').hidden = true;
 
   const label = document.getElementById('authUserLabel');
@@ -2436,20 +2531,211 @@ function catColor(c){return (CATS[c]||CATS.teoria).color;}
 function catLabel(c){return (CATS[c]||{label:c}).label;}
 
 // ─── LOAD DATA ────────────────────────────────────────────────────────────────
+async function refreshWorkspaces(startPersonal = false) {
+  const previousId = S.activeWorkspace?.id;
+  const workspaces = await API.get('/workspaces');
+  const personal = workspaces.find(workspace => workspace.type === 'personal');
+  if (!personal) throw new Error('No se encontró el espacio personal de esta cuenta');
+
+  const active = startPersonal
+    ? personal
+    : workspaces.find(workspace => workspace.id === previousId) || personal;
+  const changed = previousId !== active.id;
+  S.workspaces = workspaces;
+  if (changed) {
+    S.workspaceGeneration++;
+    S.activeWorkspace = active;
+  } else {
+    S.activeWorkspace = active;
+  }
+
+  const select = document.getElementById('workspaceSelect');
+  select.innerHTML = workspaces.map(workspace => {
+    const role = workspace.type === 'group'
+      ? ` · ${workspace.role === 'owner' ? 'propietario' : 'invitado'}`
+      : ' · personal';
+    return `<option value="${workspace.id}">${esc(workspace.name + role)}</option>`;
+  }).join('');
+  select.value = String(active.id);
+  document.getElementById('workspaceName').textContent = active.name;
+  document.getElementById('workspaceControls').hidden = false;
+  document.getElementById('manageWorkspacesBtn').hidden =
+    active.type === 'group' && active.role !== 'owner';
+  return changed;
+}
+
+async function switchWorkspace(workspaceId) {
+  const workspace = S.workspaces.find(item => item.id === Number(workspaceId));
+  if (!workspace || workspace.id === S.activeWorkspace?.id) return;
+  S.activeWorkspace = workspace;
+  S.workspaceGeneration++;
+  document.getElementById('workspaceName').textContent = workspace.name;
+  document.getElementById('manageWorkspacesBtn').hidden =
+    workspace.type === 'group' && workspace.role !== 'owner';
+  await reloadWorkspaceData();
+}
+
+async function reloadWorkspaceData() {
+  const tab = S.activeTab;
+  S.notes = [];
+  S.tools = [];
+  S.commands = [];
+  S.cves = [];
+  S.stats = {};
+  S.currentNote = null;
+  S.graphData = null;
+  S.auditProgress = {};
+  S.chatHistory = [];
+  document.getElementById('chatMsgs').innerHTML = '';
+  document.getElementById('osintHistoryList').innerHTML = '';
+  clearOsintResult();
+  renderStats();
+  renderSidebar();
+  renderToolsGrid();
+  renderCommands();
+  renderCVEs();
+  newNote();
+  if (tab !== 'editor') switchTab(tab);
+  await loadAll();
+}
+
 async function loadAll(){
+  const workspaceId = S.activeWorkspace?.id;
+  if (workspaceId == null) return;
   try{
-    [S.stats,S.notes,S.tools,S.commands,S.cves]=await Promise.all([
+    const [stats,notes,tools,commands,cves]=await Promise.all([
       API.get('/api/stats'),
       API.get('/api/notes?limit=500'),
       API.get('/api/tools'),
       API.get('/api/commands?limit=500'),
       API.get('/api/cves'),
     ]);
+    if (S.activeWorkspace?.id !== workspaceId) return;
+    [S.stats,S.notes,S.tools,S.commands,S.cves]=[stats,notes,tools,commands,cves];
     renderStats();renderSidebar();renderToolsGrid();renderCommands();renderCVEs();
     setStatus('Datos cargados — '+S.notes.length+' notas, '+S.tools.length+' herramientas');
   }catch(e){
+    if (e.code === 'STALE_WORKSPACE') return;
     setStatus('Error conectando al backend: '+e.message,'error');
     console.error(e);
+  }
+}
+
+async function openWorkspaceManager() {
+  const modal = document.getElementById('workspaceManagerModal');
+  modal.classList.add('show');
+  document.getElementById('workspaceManagerMessage').textContent = '';
+  try {
+    await renderWorkspaceAdmin();
+  } catch (error) {
+    document.getElementById('workspaceManagerMessage').textContent = error.message;
+  }
+}
+
+async function renderWorkspaceAdmin() {
+  const groups = S.workspaces.filter(workspace =>
+    workspace.type === 'group' && workspace.role === 'owner');
+  const select = document.getElementById('workspaceAdminSelect');
+  select.innerHTML = groups.map(group =>
+    `<option value="${group.id}">${esc(group.name)}</option>`
+  ).join('');
+  const hasGroups = groups.length > 0;
+  select.disabled = !hasGroups;
+  document.getElementById('workspaceMemberForm').hidden = !hasGroups;
+  document.getElementById('deleteWorkspaceBtn').hidden = !hasGroups;
+  document.getElementById('workspaceMembers').innerHTML = hasGroups
+    ? ''
+    : '<div class="empty-msg">Todavía no has creado grupos.</div>';
+  if (hasGroups) {
+    const activeOwnedGroup = groups.find(group => group.id === S.activeWorkspace?.id);
+    select.value = String((activeOwnedGroup || groups[0]).id);
+    await loadWorkspaceMembers();
+  }
+}
+
+function managedWorkspaceId() {
+  return Number(document.getElementById('workspaceAdminSelect').value);
+}
+
+async function loadWorkspaceMembers() {
+  const workspaceId = managedWorkspaceId();
+  if (!workspaceId) return;
+  const container = document.getElementById('workspaceMembers');
+  container.innerHTML = '<div class="empty-msg">Cargando miembros…</div>';
+  try {
+    const result = await API.get(`/workspaces/${workspaceId}/members`);
+    if (workspaceId !== managedWorkspaceId()) return;
+    container.innerHTML = result.members.map(member => `
+      <div style="display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid var(--border)">
+        <span style="flex:1">${esc(member.username)}</span>
+        <span style="font-size:10px;color:var(--text3)">${member.role === 'owner' ? 'propietario' : 'invitado'}</span>
+        ${member.role === 'guest' ? `<button class="btn-outline" type="button" onclick="removeWorkspaceMember(${workspaceId},${member.user_id})">Eliminar</button>` : ''}
+      </div>`).join('') || '<div class="empty-msg">No hay miembros.</div>';
+  } catch (error) {
+    document.getElementById('workspaceManagerMessage').textContent = error.message;
+    container.innerHTML = '';
+  }
+}
+
+async function createWorkspace() {
+  const input = document.getElementById('workspaceNewName');
+  const name = input.value.trim();
+  if (!name) {
+    document.getElementById('workspaceManagerMessage').textContent = 'Escribe un nombre para el grupo.';
+    return;
+  }
+  try {
+    const workspace = await API.post('/workspaces', {name});
+    input.value = '';
+    await refreshWorkspaces();
+    await renderWorkspaceAdmin();
+    document.getElementById('workspaceAdminSelect').value = String(workspace.id);
+    await loadWorkspaceMembers();
+    document.getElementById('workspaceManagerMessage').textContent = 'Grupo creado.';
+  } catch (error) {
+    document.getElementById('workspaceManagerMessage').textContent = error.message;
+  }
+}
+
+async function addWorkspaceMember(event) {
+  event.preventDefault();
+  const workspaceId = managedWorkspaceId();
+  const input = document.getElementById('workspaceUsername');
+  const username = input.value.trim();
+  if (!workspaceId || !username) return;
+  try {
+    await API.post(`/workspaces/${workspaceId}/members`, {username});
+    input.value = '';
+    await loadWorkspaceMembers();
+    document.getElementById('workspaceManagerMessage').textContent = 'Usuario añadido al grupo.';
+  } catch (error) {
+    document.getElementById('workspaceManagerMessage').textContent = error.message;
+  }
+}
+
+async function removeWorkspaceMember(workspaceId, userId) {
+  if (!confirm('¿Eliminar este invitado del grupo?')) return;
+  try {
+    await API.del(`/workspaces/${workspaceId}/members/${userId}`);
+    await loadWorkspaceMembers();
+    document.getElementById('workspaceManagerMessage').textContent = 'Invitado eliminado.';
+  } catch (error) {
+    document.getElementById('workspaceManagerMessage').textContent = error.message;
+  }
+}
+
+async function deleteManagedWorkspace() {
+  const workspaceId = managedWorkspaceId();
+  const workspace = S.workspaces.find(item => item.id === workspaceId);
+  if (!workspace || !confirm(`¿Eliminar el grupo "${workspace.name}" y todos sus datos?`)) return;
+  try {
+    await API.del(`/workspaces/${workspaceId}`);
+    const changed = await refreshWorkspaces();
+    await renderWorkspaceAdmin();
+    if (changed) await reloadWorkspaceData();
+    document.getElementById('workspaceManagerMessage').textContent = 'Grupo eliminado.';
+  } catch (error) {
+    document.getElementById('workspaceManagerMessage').textContent = error.message;
   }
 }
 
@@ -2721,14 +3007,14 @@ let _edObsiIds=null;   // ids que devuelve Agente-BBDD, para reintentar solo Obs
 function downloadNoteFile(){
   if(!S.currentNote){setStatus('No hay nota seleccionada','warn');return;}
   const a=document.createElement('a');
-  a.href='/api/notes/'+S.currentNote.id+'/pdf';a.download='';
+  a.href=API.url('/api/notes/'+S.currentNote.id+'/pdf');a.download='';
   document.body.appendChild(a);a.click();a.remove();
 }
 
 function downloadResumen(){
   if(!_edPdfUrl){setStatus('No hay resumen de esta vuelta para descargar','warn');return;}
   const a=document.createElement('a');
-  a.href=_edPdfUrl;a.download='';
+  a.href=API.url(_edPdfUrl);a.download='';
   document.body.appendChild(a);a.click();a.remove();
 }
 
@@ -2782,10 +3068,8 @@ async function uploadDocPipeline(file){
   const stopPoll=_edStartProgressPoll('doc');
   const fd=new FormData();fd.append('file',file);
   try{
-    const r=await fetch('/api/upload',{method:'POST',body:fd});
+    const data=await API.request('/api/upload',{method:'POST',body:fd});
     stopPoll();
-    if(!r.ok) throw new Error(await r.text());
-    const data=await r.json();
     _edPdfUrl=(data.escritor||{}).pdf_url||null;
     _edObsiIds=(data.escritor||{}).obsi_ids||null;
     const n=data.note;
@@ -3001,9 +3285,7 @@ async function uploadFile(file,modal=false){
   const fd=new FormData();
   fd.append('file',file);
   try{
-    const r=await fetch('/api/upload',{method:'POST',body:fd});
-    if(!r.ok) throw new Error(await r.text());
-    const data=await r.json();
+    const data=await API.request('/api/upload',{method:'POST',body:fd});
     const n=data.note;
 
     if(n){
@@ -3289,8 +3571,7 @@ async function genCheatsheet(){
   document.getElementById('cheatResult').innerHTML='<div style="padding:10px;font-family:var(--mono);font-size:11px;color:var(--text3)"><span class="dots"><span></span><span></span><span></span></span> Generando cheatsheet...</div>';
   document.getElementById('cheatResult').style.display='block';
   try{
-    const res=await fetch('/api/commands/cheatsheet?tool_name='+encodeURIComponent(tool),{method:'POST'});
-    const data=await res.json();
+    const data=await API.request('/api/commands/cheatsheet?tool_name='+encodeURIComponent(tool),{method:'POST'});
     document.getElementById('cheatResult').innerHTML=`<pre class="code-block" style="max-height:400px;overflow-y:auto;white-space:pre-wrap">${esc(data.cheatsheet||'Sin resultado')}</pre>`;
   }catch(e){
     document.getElementById('cheatResult').innerHTML=`<div style="color:var(--red);font-size:12px">${esc(e.message)}</div>`;
@@ -3371,8 +3652,7 @@ async function runOsint(){
   try{
     const tool=S.osintTool;
     const param=OSINT_PARAM[tool]||'query';
-    const r=await fetch(`/api/osint/${tool}?${param}=${encodeURIComponent(q)}`,{method:'POST'});
-    const data=await r.json();
+    const data=await API.request(`/api/osint/${tool}?${param}=${encodeURIComponent(q)}`,{method:'POST'});
     renderOsintResult(tool,q,data);
     loadOsintHistory();
   }catch(e){
@@ -3383,8 +3663,7 @@ async function runOsint(){
 
 async function runOsintDirect(tool,q){
   const param=OSINT_PARAM[tool]||'query';
-  const r=await fetch(`/api/osint/${tool}?${param}=${encodeURIComponent(q)}`,{method:'POST'});
-  return r.json();
+  return API.request(`/api/osint/${tool}?${param}=${encodeURIComponent(q)}`,{method:'POST'});
 }
 
 // ─── kv helper ────────────────────────────────────────────
@@ -5023,7 +5302,7 @@ function copyAuditCmd(event,cmd){
 async function resetAudit(){
   if(!S.currentAudit||!confirm('¿Resetear todo el progreso de esta auditoría?')) return;
   try{
-    await fetch('/api/audit/'+S.currentAudit+'/reset',{method:'DELETE'});
+    await API.request('/api/audit/'+S.currentAudit+'/reset',{method:'DELETE'});
     S.auditProgress[S.currentAudit]={};
     renderAudit();
     setStatus('Progreso reseteado');
@@ -5171,9 +5450,7 @@ async function runForensic(){
   </div>`;
 
   try{
-    const r=await fetch(`/api/forensic/analyze?hash=${encodeURIComponent(hash)}`,{method:'POST'});
-    if(!r.ok) throw new Error(await r.text());
-    const data=await r.json();
+    const data=await API.request(`/api/forensic/analyze?hash=${encodeURIComponent(hash)}`,{method:'POST'});
     _setFStep('vt', data.vt?.error?'error':'ok');
     _setFStep('mb', data.mb?.error?'error':'ok');
     _setFStep('ar', data.anyrun?.tasks?.length>0?'ok':'skip');
@@ -5457,6 +5734,7 @@ function tick(){document.getElementById('statusTime').textContent=new Date().toL
 // ─── INIT ─────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('authForm').addEventListener('submit', submitAuth);
+  document.getElementById('workspaceMemberForm').addEventListener('submit', addWorkspaceMember);
 
   document.getElementById('authModeToggle').addEventListener('click', () => {
     setAuthMode(AUTH.mode === 'login' ? 'register' : 'login');
