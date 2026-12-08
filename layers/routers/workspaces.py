@@ -2,7 +2,7 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func
+from sqlalchemy import and_, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -136,6 +136,38 @@ def list_workspace_members(
             for member, member_user in rows
         ],
     }
+
+
+@router.get("/workspaces/{workspace_id}/users")
+def list_workspace_users(
+    workspace_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    workspace = require_workspace_owner(db, user, workspace_id)
+    _require_group(workspace)
+
+    rows = (
+        db.query(User.id, User.username, WorkspaceMember.user_id)
+        .outerjoin(
+            WorkspaceMember,
+            and_(
+                WorkspaceMember.workspace_id == workspace.id,
+                WorkspaceMember.user_id == User.id,
+            ),
+        )
+        .filter(User.is_active.is_(True))
+        .order_by(User.username)
+        .all()
+    )
+    return [
+        {
+            "user_id": user_id,
+            "username": username,
+            "is_member": member_id is not None,
+        }
+        for user_id, username, member_id in rows
+    ]
 
 
 @router.post("/workspaces/{workspace_id}/members", status_code=status.HTTP_201_CREATED)

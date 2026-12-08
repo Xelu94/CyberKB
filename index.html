@@ -2216,10 +2216,12 @@ export TERM=xterm-256color</pre>
       <select id="workspaceAdminSelect" class="sel" style="width:100%;margin:4px 0 10px" onchange="loadWorkspaceMembers()"></select>
       <form id="workspaceMemberForm" style="display:flex;gap:8px;align-items:end">
         <div style="flex:1">
-          <label for="workspaceUsername">Añadir usuario por username</label>
-          <input id="workspaceUsername" type="text" maxlength="32" autocomplete="off">
+          <label for="workspaceUserSelect">Añadir usuario</label>
+          <select id="workspaceUserSelect" class="sel" style="width:100%">
+            <option value="">Cargando usuarios…</option>
+          </select>
         </div>
-        <button class="btn-outline" type="submit">Añadir</button>
+        <button id="addWorkspaceMemberBtn" class="btn-outline" type="submit" disabled>Añadir</button>
       </form>
       <div id="workspaceMembers" style="margin-top:10px"></div>
       <button id="deleteWorkspaceBtn" class="btn-danger" type="button" style="margin-top:12px" onclick="deleteManagedWorkspace()">Eliminar grupo</button>
@@ -2227,6 +2229,33 @@ export TERM=xterm-256color</pre>
     <p id="workspaceManagerMessage" role="status" style="font-size:11px;margin-top:8px;color:var(--text2)"></p>
     <div class="modal-actions">
       <button class="btn-outline" type="button" onclick="closeModal('workspaceManagerModal')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="deleteWorkspaceConfirmModal" role="dialog" aria-modal="true" aria-labelledby="deleteWorkspaceConfirmTitle">
+  <div class="modal" style="max-width:440px;width:94vw;">
+    <h3 id="deleteWorkspaceConfirmTitle">Eliminar grupo</h3>
+    <p style="color:var(--text2);line-height:1.6">
+      ¿Eliminar el grupo <strong id="deleteWorkspaceConfirmName"></strong> y todos sus datos? Esta acción no se puede deshacer.
+    </p>
+    <div class="modal-actions">
+      <button class="btn-outline" type="button" onclick="cancelWorkspaceDeletion()">Cancelar</button>
+      <button id="confirmDeleteWorkspaceBtn" class="btn-danger" type="button" onclick="confirmWorkspaceDeletion()">Eliminar grupo</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="removeWorkspaceMemberModal" role="dialog" aria-modal="true" aria-labelledby="removeWorkspaceMemberTitle">
+  <div class="modal" style="max-width:440px;width:94vw;">
+    <h3 id="removeWorkspaceMemberTitle">Eliminar invitado</h3>
+    <p style="color:var(--text2);line-height:1.6">
+      ¿Eliminar a <strong id="removeWorkspaceMemberName"></strong> del grupo?
+    </p>
+    <p id="removeWorkspaceMemberError" role="status" style="font-size:11px;color:var(--red)"></p>
+    <div class="modal-actions">
+      <button class="btn-outline" type="button" onclick="cancelWorkspaceMemberRemoval()">Cancelar</button>
+      <button id="confirmRemoveWorkspaceMemberBtn" class="btn-danger" type="button" onclick="confirmWorkspaceMemberRemoval()">Eliminar usuario</button>
     </div>
   </div>
 </div>
@@ -2239,6 +2268,7 @@ const S = {
   osintTool:'whois',chatHistory:[],
   graphGroup:'all',
   workspaces:[],activeWorkspace:null,workspaceGeneration:0,
+  auditWorkspaceId:null,pendingWorkspaceDeletion:null,pendingMemberRemoval:null,
 };
 
 // ─── API ──────────────────────────────────────────────────────────────────────
@@ -2360,7 +2390,12 @@ function showAuthScreen(message = '') {
   S.currentNote = null;
   S.graphData = null;
   S.auditProgress = {};
+  S.auditWorkspaceId = null;
+  S.pendingWorkspaceDeletion = null;
+  S.pendingMemberRemoval = null;
   document.getElementById('workspaceManagerModal').classList.remove('show');
+  document.getElementById('deleteWorkspaceConfirmModal').classList.remove('show');
+  document.getElementById('removeWorkspaceMemberModal').classList.remove('show');
   document.getElementById('workspaceControls').hidden = true;
   renderStats();
   renderSidebar();
@@ -2585,6 +2620,7 @@ async function reloadWorkspaceData() {
   S.currentNote = null;
   S.graphData = null;
   S.auditProgress = {};
+  S.auditWorkspaceId = null;
   S.chatHistory = [];
   document.getElementById('chatMsgs').innerHTML = '';
   document.getElementById('osintHistoryList').innerHTML = '';
@@ -2661,15 +2697,27 @@ async function loadWorkspaceMembers() {
   const workspaceId = managedWorkspaceId();
   if (!workspaceId) return;
   const container = document.getElementById('workspaceMembers');
+  const userSelect = document.getElementById('workspaceUserSelect');
+  const addButton = document.getElementById('addWorkspaceMemberBtn');
+  userSelect.innerHTML = '<option value="">Cargando usuarios…</option>';
+  addButton.disabled = true;
   container.innerHTML = '<div class="empty-msg">Cargando miembros…</div>';
   try {
-    const result = await API.get(`/workspaces/${workspaceId}/members`);
+    const [result, users] = await Promise.all([
+      API.get(`/workspaces/${workspaceId}/members`),
+      API.get(`/workspaces/${workspaceId}/users`),
+    ]);
     if (workspaceId !== managedWorkspaceId()) return;
+    userSelect.innerHTML = '<option value="">Selecciona un usuario…</option>' +
+      users.map(candidate =>
+        `<option value="${esc(candidate.username)}" ${candidate.is_member ? 'disabled' : ''}>${esc(candidate.username)}${candidate.is_member ? ' (ya pertenece)' : ''}</option>`
+      ).join('');
+    addButton.disabled = !users.some(candidate => !candidate.is_member);
     container.innerHTML = result.members.map(member => `
       <div style="display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid var(--border)">
         <span style="flex:1">${esc(member.username)}</span>
         <span style="font-size:10px;color:var(--text3)">${member.role === 'owner' ? 'propietario' : 'invitado'}</span>
-        ${member.role === 'guest' ? `<button class="btn-outline" type="button" onclick="removeWorkspaceMember(${workspaceId},${member.user_id})">Eliminar</button>` : ''}
+        ${member.role === 'guest' ? `<button class="btn-outline" type="button" onclick='removeWorkspaceMember(${workspaceId},${member.user_id},${jarg(member.username)})'>Eliminar</button>` : ''}
       </div>`).join('') || '<div class="empty-msg">No hay miembros.</div>';
   } catch (error) {
     document.getElementById('workspaceManagerMessage').textContent = error.message;
@@ -2700,42 +2748,86 @@ async function createWorkspace() {
 async function addWorkspaceMember(event) {
   event.preventDefault();
   const workspaceId = managedWorkspaceId();
-  const input = document.getElementById('workspaceUsername');
-  const username = input.value.trim();
+  const select = document.getElementById('workspaceUserSelect');
+  const username = select.value;
   if (!workspaceId || !username) return;
+  const button = document.getElementById('addWorkspaceMemberBtn');
+  button.disabled = true;
   try {
     await API.post(`/workspaces/${workspaceId}/members`, {username});
-    input.value = '';
     await loadWorkspaceMembers();
     document.getElementById('workspaceManagerMessage').textContent = 'Usuario añadido al grupo.';
   } catch (error) {
     document.getElementById('workspaceManagerMessage').textContent = error.message;
+    button.disabled = false;
   }
 }
 
-async function removeWorkspaceMember(workspaceId, userId) {
-  if (!confirm('¿Eliminar este invitado del grupo?')) return;
+function removeWorkspaceMember(workspaceId, userId, username) {
+  S.pendingMemberRemoval = {workspaceId, userId};
+  document.getElementById('removeWorkspaceMemberName').textContent = username;
+  document.getElementById('removeWorkspaceMemberError').textContent = '';
+  document.getElementById('removeWorkspaceMemberModal').classList.add('show');
+  document.getElementById('confirmRemoveWorkspaceMemberBtn').focus();
+}
+
+function cancelWorkspaceMemberRemoval() {
+  S.pendingMemberRemoval = null;
+  closeModal('removeWorkspaceMemberModal');
+}
+
+async function confirmWorkspaceMemberRemoval() {
+  const pending = S.pendingMemberRemoval;
+  if (!pending) return;
+  const button = document.getElementById('confirmRemoveWorkspaceMemberBtn');
+  button.disabled = true;
   try {
-    await API.del(`/workspaces/${workspaceId}/members/${userId}`);
-    await loadWorkspaceMembers();
+    await API.del(`/workspaces/${pending.workspaceId}/members/${pending.userId}`);
+    cancelWorkspaceMemberRemoval();
+    if (managedWorkspaceId() === pending.workspaceId) await loadWorkspaceMembers();
     document.getElementById('workspaceManagerMessage').textContent = 'Invitado eliminado.';
   } catch (error) {
-    document.getElementById('workspaceManagerMessage').textContent = error.message;
+    document.getElementById('removeWorkspaceMemberError').textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 }
 
 async function deleteManagedWorkspace() {
   const workspaceId = managedWorkspaceId();
   const workspace = S.workspaces.find(item => item.id === workspaceId);
-  if (!workspace || !confirm(`¿Eliminar el grupo "${workspace.name}" y todos sus datos?`)) return;
+  if (!workspace) return;
+  S.pendingWorkspaceDeletion = workspace.id;
+  document.getElementById('deleteWorkspaceConfirmName').textContent = workspace.name;
+  document.getElementById('deleteWorkspaceConfirmModal').classList.add('show');
+  document.getElementById('confirmDeleteWorkspaceBtn').focus();
+}
+
+function cancelWorkspaceDeletion() {
+  S.pendingWorkspaceDeletion = null;
+  closeModal('deleteWorkspaceConfirmModal');
+}
+
+async function confirmWorkspaceDeletion() {
+  const workspaceId = S.pendingWorkspaceDeletion;
+  const workspace = S.workspaces.find(item => item.id === workspaceId);
+  if (!workspace) {
+    cancelWorkspaceDeletion();
+    return;
+  }
+  const button = document.getElementById('confirmDeleteWorkspaceBtn');
+  button.disabled = true;
   try {
     await API.del(`/workspaces/${workspaceId}`);
+    cancelWorkspaceDeletion();
     const changed = await refreshWorkspaces();
     await renderWorkspaceAdmin();
     if (changed) await reloadWorkspaceData();
     document.getElementById('workspaceManagerMessage').textContent = 'Grupo eliminado.';
   } catch (error) {
     document.getElementById('workspaceManagerMessage').textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -4636,7 +4728,7 @@ function switchTab(name){
   S.activeTab=name;
   if(name==='graph') setTimeout(renderGraph,50);
   if(name==='osint') loadOsintHistory();
-  if(name==='audits' && !S.currentAudit) selectAudit('web-app', document.querySelector('.audit-type-btn'));
+  if(name==='audits') selectAudit(S.currentAudit || 'web-app', document.querySelector('.audit-type-btn.active'));
   if(name==='mitre') loadMitre();
   if(name==='enum'){ initEnumSaveButtons(); initEnumTarget(); highlightServices(); }
   if(name==='webvuln') renderWebVulnList();
@@ -5219,11 +5311,23 @@ async function selectAudit(type, btn){
   S.currentAudit=type;
   document.querySelectorAll('.audit-type-btn').forEach(b=>b.classList.remove('active'));
   if(btn) btn.classList.add('active');
-  // Load progress from backend
+  const workspaceId=S.activeWorkspace?.id;
+  const workspaceGeneration=S.workspaceGeneration;
+  if(workspaceId==null) return;
+  if(S.auditWorkspaceId!==workspaceId){
+    S.auditProgress={};
+    S.auditWorkspaceId=workspaceId;
+    renderAudit();
+  }
   try{
-    S.auditProgress[type]=await API.get('/api/audit/'+type+'/progress');
-  }catch(e){ S.auditProgress[type]={}; }
-  renderAudit();
+    const progress=await API.get('/api/audit/'+type+'/progress');
+    if(S.activeWorkspace?.id!==workspaceId || S.workspaceGeneration!==workspaceGeneration) return;
+    S.auditProgress[type]=progress;
+    if(S.currentAudit===type) renderAudit();
+  }catch(e){
+    if(e.code==='STALE_WORKSPACE') return;
+    setStatus('Error cargando progreso de auditoría: '+e.message,'error');
+  }
 }
 
 function renderAudit(){
@@ -5276,13 +5380,25 @@ async function toggleAuditItem(type,itemId,event){
   const prog=S.auditProgress[type]||{};
   const cur=!!(prog[itemId]&&prog[itemId].done);
   const newDone=!cur;
+  const workspaceId=S.activeWorkspace?.id;
+  const workspaceGeneration=S.workspaceGeneration;
+  if(workspaceId==null) return;
+  const previousEntry=prog[itemId];
   // Optimistic UI update
   if(!S.auditProgress[type]) S.auditProgress[type]={};
   S.auditProgress[type][itemId]={done:newDone};
   renderAudit();
   try{
     await API.post('/api/audit/'+type+'/item/'+itemId,{done:newDone});
-  }catch(e){ setStatus('Error guardando progreso: '+e.message,'error'); }
+  }catch(e){
+    if(e.code==='STALE_WORKSPACE') return;
+    if(S.activeWorkspace?.id===workspaceId && S.workspaceGeneration===workspaceGeneration){
+      if(previousEntry) S.auditProgress[type][itemId]=previousEntry;
+      else delete S.auditProgress[type][itemId];
+      if(S.currentAudit===type) renderAudit();
+    }
+    setStatus('Error guardando progreso: '+e.message,'error');
+  }
 }
 
 function toggleCmds(itemId){

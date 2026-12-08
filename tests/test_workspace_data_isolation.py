@@ -765,6 +765,78 @@ class WorkspaceDataIsolationTests(unittest.TestCase):
                 0,
             )
 
+    def test_audit_progress_and_workspace_member_options_are_workspace_scoped(self):
+        owner = self.make_client()
+        _, personal_workspace = self.register(owner, "audit_owner")
+        guest = self.make_client()
+        self.register(guest, "audit_guest")
+
+        group_response = owner.post("/workspaces", json={"name": "Audit group"})
+        self.assertEqual(group_response.status_code, 201, group_response.text)
+        group_workspace = group_response.json()["id"]
+
+        users_response = owner.get(f"/workspaces/{group_workspace}/users")
+        self.assertEqual(users_response.status_code, 200, users_response.text)
+        users = {candidate["username"]: candidate for candidate in users_response.json()}
+        self.assertTrue(users["audit_owner"]["is_member"])
+        self.assertFalse(users["audit_guest"]["is_member"])
+
+        add_guest = owner.post(
+            f"/workspaces/{group_workspace}/members",
+            json={"username": "audit_guest"},
+        )
+        self.assertEqual(add_guest.status_code, 201, add_guest.text)
+        users = {
+            candidate["username"]: candidate
+            for candidate in owner.get(f"/workspaces/{group_workspace}/users").json()
+        }
+        self.assertTrue(users["audit_guest"]["is_member"])
+        self.assertEqual(
+            guest.get(f"/workspaces/{group_workspace}/users").status_code,
+            403,
+        )
+        self.assertEqual(
+            owner.post(
+                f"/workspaces/{group_workspace}/members",
+                json={"username": "audit_guest"},
+            ).status_code,
+            409,
+        )
+
+        item_path = "/api/audit/web-app/item/w1"
+        self.assertEqual(
+            owner.post(
+                item_path,
+                params={"workspace_id": personal_workspace},
+                json={"done": True, "notes": "Personal check"},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            owner.post(
+                item_path,
+                params={"workspace_id": group_workspace},
+                json={"done": False, "notes": "Group check"},
+            ).status_code,
+            200,
+        )
+
+        personal_progress = owner.get(
+            "/api/audit/web-app/progress",
+            params={"workspace_id": personal_workspace},
+        )
+        group_progress = owner.get(
+            "/api/audit/web-app/progress",
+            params={"workspace_id": group_workspace},
+        )
+        guest_progress = guest.get(
+            "/api/audit/web-app/progress",
+            params={"workspace_id": group_workspace},
+        )
+        self.assertEqual(personal_progress.json()["w1"], {"done": True, "notes": "Personal check"})
+        self.assertEqual(group_progress.json()["w1"], {"done": False, "notes": "Group check"})
+        self.assertEqual(guest_progress.json(), group_progress.json())
+
 
 if __name__ == "__main__":
     unittest.main()
