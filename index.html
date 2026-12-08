@@ -660,11 +660,11 @@ tr.svc-open-row td{background:rgba(0,170,255,.08);}
   <div class="stat-pill"><b id="stCmds">0</b> cmds</div>
   <div class="stat-pill"><b id="stCVEs">0</b> CVEs</div>
   <div class="flex1"></div>
-  <div id="workspaceControls" hidden>
+  <!-- <div id="workspaceControls" hidden>
     <select id="workspaceSelect" class="sel" aria-label="Espacio de trabajo" onchange="switchWorkspace(this.value)"></select>
     <span id="workspaceName" class="stat-pill"></span>
     <button id="manageWorkspacesBtn" class="tb-btn" type="button" onclick="openWorkspaceManager()" hidden>⚙ Grupos</button>
-  </div>
+  </div> -->
   <span id="authUserLabel" class="stat-pill" hidden></span>
   <button class="tb-btn-api" onclick="openSettingsModal()" title="Configurar API Keys">🔑 API Keys</button>
   <div class="flex1"></div>
@@ -706,6 +706,11 @@ tr.svc-open-row td{background:rgba(0,170,255,.08);}
 <!-- MAIN -->
 <div class="main">
   <div class="tabs">
+    <div id="workspaceControls" hidden>
+      <select id="workspaceSelect" class="sel" aria-label="Espacio de trabajo" onchange="switchWorkspace(this.value)"></select>
+      <span id="workspaceName" class="stat-pill"></span>
+      <button id="manageWorkspacesBtn" class="tb-btn" type="button" onclick="openWorkspaceManager()" hidden>⚙ Grupos</button>
+    </div>
     <div class="tab active" onclick="switchTab('editor')" id="tab-editor">✎ EDITOR</div>
     <div class="tab" onclick="switchTab('tools')" id="tab-tools">⚙ HERRAMIENTAS</div>
     <div class="tab" onclick="switchTab('commands')" id="tab-commands">⌘ COMANDOS</div>
