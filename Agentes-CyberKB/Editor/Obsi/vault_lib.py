@@ -31,6 +31,15 @@ _BAD_CHARS = re.compile(r'[\\/:*?"<>|\[\]#^]+')
 _WS = re.compile(r"\s+")
 _ID_LINE = re.compile(r"^id:\s*(.+?)\s*$")
 
+# Nombres de dispositivo reservados por Windows: un fichero llamado exactamente
+# asi (con o sin extension) no se puede crear. El vault se comparte entre
+# companeros en Windows, asi que hay que evitarlos aunque Obsidian corra en Mac.
+_RESERVED_WIN = {
+    "con", "prn", "aux", "nul",
+    *(f"com{i}" for i in range(1, 10)),
+    *(f"lpt{i}" for i in range(1, 10)),
+}
+
 
 # --------------------------------------------------------------- basico (texto)
 
@@ -43,7 +52,13 @@ def sanitize(name: str, fallback: str) -> str:
     name = _WS.sub(" ", name).strip(" .")
     if not name:
         return fallback
-    return name[:80].strip()
+    name = name[:80].strip()
+    # S20: si coincide con un nombre reservado de Windows (CON, NUL, COM1…),
+    # anteponer "_" para que el fichero se pueda crear. Se compara ignorando
+    # mayusculas y la parte tras el primer punto ("CON.txt" tambien esta vetado).
+    if name.split(".")[0].lower() in _RESERVED_WIN:
+        name = "_" + name
+    return name
 
 
 def to_iso(value) -> str:
@@ -128,7 +143,58 @@ def unique_filename(vault: Path, tipo: str, base: str, exclude: Path | None = No
         i += 1
 
 
-def write_synced(vault: Path, tipo: str, entity_id: str, filename_base: str, body: str) -> tuple[str, str, str | None]:
+class VaultIndex:
+    """Indice en memoria del vault para una sola pasada de sincronizacion.
+
+    Antes, cada entidad sincronizada re-escaneaba toda su carpeta (glob + abrir
+    cada .md para leer el frontmatter) en `find_by_id` y de nuevo en
+    `unique_filename`: con un vault de cientos de notas eso costaba ~1,2 s por
+    guardado (O(ficheros x entidades)). Este indice escanea cada carpeta UNA vez
+    y se mantiene al dia con las propias escrituras de la pasada.
+
+    Es valido solo dentro de una peticion de sync: no refleja cambios externos
+    al disco (git pull, edicion manual) ocurridos a mitad, que no pasan aqui.
+    """
+
+    def __init__(self, vault: Path):
+        self.vault = vault
+        self.by_id: dict[tuple[str, str], Path] = {}   # (tipo, id frontmatter) -> ruta
+        self.stems: dict[str, set[str]] = {}            # tipo -> {nombre sin .md}
+        for tipo, sub in SUBFOLDERS.items():
+            self.stems[tipo] = set()
+            folder = vault / sub
+            if not folder.is_dir():
+                continue
+            for ruta in folder.glob("*.md"):
+                self.stems[tipo].add(ruta.stem)
+                try:
+                    with ruta.open("r", encoding="utf-8") as f:
+                        for i, linea in enumerate(f):
+                            if i > 6:
+                                break
+                            m = _ID_LINE.match(linea)
+                            if m:
+                                self.by_id[(tipo, m.group(1))] = ruta
+                                break
+                except OSError:
+                    continue
+
+    def _unique(self, tipo: str, base: str, exclude_stem: str | None) -> str:
+        stems = self.stems[tipo]
+        candidato, i = base, 2
+        while candidato in stems and candidato != exclude_stem:
+            candidato = f"{base}-{i}"
+            i += 1
+        return candidato
+
+
+def build_index(vault: Path) -> VaultIndex:
+    """Crea el indice de un vault para pasarlo a `write_synced` durante una pasada."""
+    return VaultIndex(vault)
+
+
+def write_synced(vault: Path, tipo: str, entity_id: str, filename_base: str, body: str,
+                 index: "VaultIndex | None" = None) -> tuple[str, str, str | None]:
     """Escribe una nota manteniendo la identidad por `id`, no por nombre.
 
     1. Busca si la entidad ya tiene nota (por `id` de frontmatter).
@@ -139,12 +205,20 @@ def write_synced(vault: Path, tipo: str, entity_id: str, filename_base: str, bod
     Devuelve (ruta_relativa_al_vault, accion, ruta_borrada), accion en
     {"creada", "actualizada"} y ruta_borrada es la ruta relativa de la nota
     huerfana eliminada en el paso 4, o `None` si no hizo falta borrar nada.
-    """
-    existente = find_by_id(vault, tipo, entity_id)
-    nombre = unique_filename(vault, tipo, filename_base, exclude=existente)
 
+    Si se pasa `index` (VaultIndex), resuelve identidad y colisiones en memoria
+    en vez de re-escanear el disco: mismo resultado, mucho mas rapido en lote.
+    """
     folder = vault / SUBFOLDERS[tipo]
     folder.mkdir(parents=True, exist_ok=True)
+
+    if index is not None:
+        existente = index.by_id.get((tipo, entity_id))
+        nombre = index._unique(tipo, filename_base, exclude_stem=(existente.stem if existente else None))
+    else:
+        existente = find_by_id(vault, tipo, entity_id)
+        nombre = unique_filename(vault, tipo, filename_base, exclude=existente)
+
     destino = folder / f"{nombre}.md"
     # newline="\n" fuerza LF sin traducir, pase lo que pase en el SO: el vault
     # se comparte por git entre companeros en Windows/Mac (ver memoria del
@@ -158,6 +232,14 @@ def write_synced(vault: Path, tipo: str, entity_id: str, filename_base: str, bod
     if existente is not None and existente != destino:
         existente.unlink(missing_ok=True)
         borrada = f"{SUBFOLDERS[tipo]}/{existente.name}"
+
+    # Mantener el indice al dia con esta escritura (y el posible borrado) para
+    # que las siguientes entidades de la misma pasada lo vean sin re-escanear.
+    if index is not None:
+        index.by_id[(tipo, entity_id)] = destino
+        index.stems[tipo].add(nombre)
+        if borrada is not None:
+            index.stems[tipo].discard(existente.stem)
 
     relativa = f"{SUBFOLDERS[tipo]}/{nombre}.md"
     return relativa, accion, borrada

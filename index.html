@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CyberKB v5.6 — Knowledge Base</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<title>CyberKB v5.8 — Knowledge Base</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js" integrity="sha512-M7nHCiNUOwFt6Us3r8alutZLm9qMt4s9951uo8jqO4UwJ1hziseL6O3ndFyigx6+LREfZqnhHxYjKRJ8ZQ69DQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Exo+2:wght@300;400;600;700;900&display=swap');
 :root{
@@ -478,14 +478,404 @@ tr.svc-open-row td{background:rgba(0,170,255,.08);}
 .audit-cmd:hover{border-color:var(--border2);}
 .audit-cmd::after{content:'copy';position:absolute;right:8px;top:5px;font-size:9px;color:var(--text3);}
 .audit-sev{padding:1px 7px;border-radius:10px;font-size:9px;font-family:var(--mono);margin-left:auto;flex-shrink:0;}
-@media(max-width:900px){.chat-panel{display:none;}.sidebar{width:185px;}}
+/* ═══════════════════════════════════════════════════════════════════════════
+   CAPA DE DISEÑO v2 — refresco visual + accesibilidad + responsive (Xelu)
+   Añadida al final a propósito: aumenta/ajusta lo anterior por orden de origen,
+   sin reescribir las reglas de cada módulo (que tocan mis compañeros).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Tokens nuevos (no cambian los existentes) ─────────────────────────────── */
+:root{
+  --shadow-sm:0 1px 2px rgba(0,0,0,.35);
+  --shadow:0 6px 18px rgba(0,0,0,.45);
+  --shadow-lg:0 20px 55px rgba(0,0,0,.6);
+  --glow-green:0 0 18px rgba(0,255,136,.25);
+  --glow-cyan:0 0 18px rgba(0,221,255,.22);
+  --ring-c:var(--cyan);
+  --t-fast:.12s;--t:.2s;
+  --tap:40px;            /* objetivo táctil mínimo en móvil */
+}
+
+/* ── Accesibilidad: foco visible por teclado en todo lo interactivo ────────── */
+a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,
+select:focus-visible,summary:focus-visible,[tabindex]:focus-visible,
+.tab:focus-visible,.enum-stab:focus-visible,.os-btn:focus-visible,
+.audit-type-btn:focus-visible,.osint-tool-btn:focus-visible,.sb-nav-btn:focus-visible,
+.cat-row:focus-visible,.note-row:focus-visible,.tool-row:focus-visible,.logo:focus-visible{
+  outline:2px solid var(--ring-c);
+  outline-offset:2px;
+  border-radius:var(--r);
+  position:relative;z-index:2;
+}
+/* No robar el foco al hacer click con ratón (solo teclado) */
+:focus:not(:focus-visible){outline:none;}
+
+/* Enlace "saltar al contenido" para lectores de pantalla / teclado */
+.skip-link{position:absolute;left:8px;top:-60px;z-index:9999;background:var(--green);
+  color:#000;font-family:var(--mono);font-size:12px;font-weight:700;padding:8px 14px;
+  border-radius:var(--r);transition:top .18s;}
+.skip-link:focus{top:8px;text-decoration:none;}
+
+/* Respetar "reducir movimiento" del sistema (accesibilidad vestibular) */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;
+    transition-duration:.001ms!important;scroll-behavior:auto!important;}
+}
+
+/* Scrollbars algo más visibles y con pista (mejor usabilidad) */
+::-webkit-scrollbar{width:9px;height:9px;}
+::-webkit-scrollbar-track{background:var(--bg2);}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:6px;border:2px solid var(--bg2);}
+::-webkit-scrollbar-thumb:hover{background:var(--border3);}
+*{scrollbar-width:thin;scrollbar-color:var(--border2) var(--bg2);}
+
+/* ── Refresco visual (más profundidad y pulido, misma identidad) ──────────── */
+.topbar{background:linear-gradient(180deg,var(--bg3),var(--bg2));box-shadow:var(--shadow-sm);}
+.sidebar{background:linear-gradient(180deg,var(--bg2),var(--bg));box-shadow:inset -1px 0 0 var(--border);}
+.tabs{background:linear-gradient(180deg,var(--bg2),var(--bg2));box-shadow:inset 0 -1px 0 var(--border);}
+
+/* Tabs: pastilla activa con brillo, hover con fondo */
+.tab{border-radius:var(--r) var(--r) 0 0;transition:color var(--t-fast),background var(--t-fast),border-color var(--t-fast);}
+.tab:hover{background:var(--bg3);}
+.tab.active{background:linear-gradient(180deg,rgba(0,255,136,.08),transparent);text-shadow:0 0 10px rgba(0,255,136,.35);}
+
+/* Botones: elevación sutil al pasar el ratón, pulsado "físico" */
+.tb-btn,.btn-green,.btn-ai,.btn-outline,.btn-danger,.os-btn,.audit-type-btn,.enum-copy-btn,.enum-save-btn,.wv-arsenal-btn{
+  transition:all var(--t-fast);}
+.tb-btn:hover,.btn-outline:hover,.os-btn:hover,.audit-type-btn:hover{transform:translateY(-1px);box-shadow:var(--shadow-sm);}
+.btn-green:hover,.btn-ai:hover{transform:translateY(-1px);box-shadow:var(--shadow);}
+.tb-btn:active,.btn-green:active,.btn-ai:active,.btn-outline:active,.os-btn:active,.audit-type-btn:active{transform:translateY(0);}
+.tb-btn.active{box-shadow:0 0 0 1px var(--blue) inset;}
+
+/* Tarjetas: sombra y leve elevación al pasar el ratón */
+.tool-card,.cmd-entry,.enum-cmd-card,.wv-card,.pe-card,.ai-card,.osint-result-card,.cve-entry,.enum-generator,.settings-row{
+  box-shadow:var(--shadow-sm);}
+.tool-card:hover,.cmd-entry:hover{transform:translateY(-2px);box-shadow:var(--shadow);}
+
+/* Píldoras de estadística: un punto de color para que "respiren" */
+.stat-pill{box-shadow:var(--shadow-sm);}
+.stat-pill b{text-shadow:0 0 8px rgba(0,255,136,.4);}
+
+/* Modales: sombra fuerte + desenfoque del fondo (sensación premium) */
+.overlay{backdrop-filter:blur(3px);background:rgba(3,5,10,.72);}
+.modal{box-shadow:var(--shadow-lg);}
+
+/* Inputs: transición suave del borde al enfocar */
+input,textarea,select{transition:border-color var(--t-fast),box-shadow var(--t-fast);}
+
+/* ── Hamburguesa + backdrop (solo visibles en móvil vía media query) ───────── */
+.hamburger{display:none;align-items:center;justify-content:center;width:38px;height:38px;
+  background:var(--bg3);border:1px solid var(--border2);border-radius:var(--r);color:var(--green);
+  font-size:18px;cursor:pointer;flex-shrink:0;transition:all var(--t-fast);}
+.hamburger:hover{border-color:var(--green);}
+.mobile-backdrop{display:none;position:fixed;inset:0;background:rgba(3,5,10,.6);z-index:140;
+  backdrop-filter:blur(2px);}
+body.sb-open .mobile-backdrop{display:block;}
+
+/* Navegación del cajón móvil (módulos + acciones). Oculta en escritorio. */
+.mobile-nav{display:none;padding:8px;border-bottom:1px solid var(--border);}
+.mnav-sec{font-size:9px;font-weight:700;letter-spacing:2px;text-transform:uppercase;
+  color:var(--text3);font-family:var(--mono);padding:10px 8px 5px;}
+.mnav-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+  background:var(--bg3);border:1px solid var(--border);color:var(--text);
+  border-radius:var(--r);padding:0 14px;min-height:46px;margin-bottom:5px;cursor:pointer;
+  font-family:var(--mono);font-size:14px;transition:all var(--t-fast);}
+.mnav-item span{font-family:var(--sans);font-weight:600;}
+.mnav-item:hover,.mnav-item:active{border-color:var(--green);color:var(--green);background:var(--bg4);}
+.mnav-item.mnav-danger:hover{border-color:var(--red);color:var(--red);}
+
+/* ═══ RESPONSIVE ═══════════════════════════════════════════════════════════ */
+
+/* Tablet / pantallas medianas: el chat deja de robar ancho y se abre como panel flotante */
+@media (max-width:1100px){
+  .chat-panel{position:fixed;top:46px;right:0;bottom:22px;width:min(360px,88vw);z-index:150;
+    box-shadow:var(--shadow-lg);border-left:1px solid var(--border2);}
+  .chat-panel.collapsed{width:0;}
+}
+
+/* Móvil / tablet estrecha (≤768px): sidebar como cajón lateral, chat a pantalla completa */
+@media (max-width:768px){
+  html,body{height:100dvh;}
+  .hamburger{display:inline-flex;}
+  .mobile-nav{display:block;}
+
+  /* Topbar compacta: ocultar contadores, repartir el resto */
+  .stat-pill{display:none;}
+  .topbar{height:52px;padding:0 10px;gap:8px;}
+  .topbar .flex1{flex:0 0 auto;}
+  .topbar .flex1:first-of-type{flex:1;}
+  .tb-btn,.tb-btn-api{padding:8px 12px;font-size:12px;min-height:var(--tap);}
+
+  /* Sidebar → cajón deslizante desde la izquierda */
+  .sidebar{position:fixed;top:52px;bottom:0;left:0;width:82vw;max-width:320px;z-index:150;
+    transform:translateX(-100%);transition:transform .25s ease;box-shadow:var(--shadow-lg);}
+  body.sb-open .sidebar{transform:translateX(0);}
+
+  /* El contenido ocupa todo el ancho */
+  .main{min-width:0;width:100%;}
+
+  /* Tabs: deslizables, con área táctil cómoda */
+  .tabs{padding:0 6px;gap:0;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;}
+  .tab{padding:12px 14px;font-size:12px;scroll-snap-align:start;}
+
+  /* Chat a pantalla completa cuando se abre */
+  .chat-panel{top:52px;width:100vw;max-width:100vw;}
+  .chat-panel.collapsed{width:0;}
+
+  /* Fuentes y controles un poco mayores para lectura y toque en móvil */
+  .cmd-entry-cmd,.enum-cmd-code,.tool-name{font-size:13px;}
+  .osint-tool-btn,.cat-row,.note-row,.tool-row,.sb-nav-btn{min-height:var(--tap);}
+  .osint-query-bar input,.cmd-search-bar input,.sb-search input{font-size:16px;} /* evita zoom iOS */
+  .modal{padding:18px;border-radius:var(--r2);}
+
+  /* Rejillas a una sola columna */
+  .tools-grid{grid-template-columns:1fr;}
+  .wv-grid{grid-template-columns:1fr 1fr;}
+  .enum-nmap-grid{grid-template-columns:1fr;}
+  .osint-kv{grid-template-columns:1fr;gap:1px 0;}
+  .osint-key{color:var(--text3);margin-top:6px;}
+
+  /* OSINT: la barra de herramientas se vuelve horizontal arriba */
+  .osint-layout{flex-direction:column;}
+  .osint-tools-sidebar{width:100%;display:flex;overflow-x:auto;border-right:none;
+    border-bottom:1px solid var(--border);padding:6px;gap:4px;}
+  .osint-tool-btn{border-left:none;border-bottom:2px solid transparent;white-space:nowrap;border-radius:var(--r);}
+  .osint-tool-btn.active{border-left:none;border-bottom-color:var(--cyan);background:var(--bg3);}
+}
+
+/* Móvil pequeño (≤480px): apilar barras de herramientas y agrandar texto base */
+@media (max-width:480px){
+  .ed-toolbar,.tools-toolbar,.cmd-search-bar,.graph-toolbar,.osint-query-bar{gap:6px;}
+  .wv-grid{grid-template-columns:1fr;}
+  .enum-phase-flow{flex-direction:column;align-items:stretch;}
+  .enum-phase-arrow{transform:rotate(90deg);text-align:center;}
+  .modal{width:96vw;max-height:90dvh;}
+  .logo{font-size:13px;}
+}
+
+/* ═══ PASE VISUAL v3 — más llamativo (Xelu) ════════════════════════════════ */
+
+/* Fondo con una sutil aurora de color (muy tenue) para dar profundidad */
+body::after{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(60vw 50vh at 12% -5%, rgba(0,255,136,.06), transparent 70%),
+    radial-gradient(55vw 45vh at 100% 0%, rgba(0,221,255,.06), transparent 70%),
+    radial-gradient(50vw 50vh at 50% 120%, rgba(170,85,255,.05), transparent 70%);}
+
+/* Línea de acento del topbar: animada, va y viene suave */
+.topbar::after{height:2px;opacity:.7;
+  background:linear-gradient(90deg,transparent,var(--green),var(--cyan),transparent);
+  background-size:200% 100%;animation:accentSlide 6s linear infinite;}
+@keyframes accentSlide{0%{background-position:0% 0}100%{background-position:200% 0}}
+
+/* Logo: brillo con leve pulso */
+.logo{animation:logoPulse 4s ease-in-out infinite;}
+@keyframes logoPulse{0%,100%{text-shadow:0 0 18px rgba(0,255,136,.3)}50%{text-shadow:0 0 26px rgba(0,255,136,.55)}}
+
+/* Pestaña activa: subrayado más grueso y con degradado + glow */
+.tab.active{border-bottom:2px solid transparent;
+  background:linear-gradient(180deg,rgba(0,255,136,.1),transparent);
+  box-shadow:inset 0 -2px 0 0 var(--green),0 2px 14px -4px rgba(0,255,136,.5);}
+
+/* Tarjetas con una fina banda de acento arriba al pasar el ratón */
+.tool-card,.wv-card,.osint-result-card,.ai-card,.enum-generator{position:relative;overflow:hidden;}
+.tool-card::before,.wv-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,var(--green),var(--cyan));transform:scaleX(0);transform-origin:left;
+  transition:transform .25s ease;}
+.tool-card:hover::before,.wv-card:hover::before{transform:scaleX(1);}
+
+/* Botón API Keys: borde con degradado animado (reclama la atención, es la acción clave) */
+.tb-btn-api{position:relative;}
+.tb-btn-api::after{content:'';position:absolute;inset:-1px;border-radius:inherit;padding:1px;
+  background:linear-gradient(120deg,var(--green),var(--cyan),var(--purple),var(--green));
+  background-size:300% 300%;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;animation:apiBorder 5s linear infinite;pointer-events:none;}
+@keyframes apiBorder{0%{background-position:0% 50%}100%{background-position:300% 50%}}
+
+/* Botones primarios: degradado más vivo y consistente */
+.btn-green{background:linear-gradient(135deg,var(--green),var(--green2));}
+.btn-ai{background:linear-gradient(135deg,var(--purple),var(--blue));box-shadow:0 2px 12px -4px rgba(170,85,255,.6);}
+
+/* Encabezados de sección con barra de acento a la izquierda */
+.enum-group-title,.wv-sec-title,.ai-section-title{position:relative;padding-left:12px;}
+.enum-group-title::before,.wv-sec-title::before,.ai-section-title::before{content:'';position:absolute;
+  left:0;top:50%;transform:translateY(-50%);width:3px;height:70%;border-radius:2px;
+  background:var(--cyan);}
+
+/* Pastillas de estadística: acento al pasar el ratón */
+.stat-pill{transition:border-color var(--t-fast),transform var(--t-fast);}
+.stat-pill:hover{border-color:var(--green);transform:translateY(-1px);}
+
+/* Punto de estado del statusbar: latido suave */
+.status-dot{animation:beat 2.4s ease-in-out infinite;}
+@keyframes beat{0%,100%{box-shadow:0 0 6px var(--green)}50%{box-shadow:0 0 12px var(--green),0 0 20px rgba(0,255,136,.5)}}
+
+/* Chips/pills con transición al pasar el ratón */
+.tool-chip,.cve-chip,.pill,.cat-badge,.qp{transition:all var(--t-fast);}
+
+/* Modales: aparición suave */
+.overlay.show .modal{animation:modalIn .22s ease;}
+@keyframes modalIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+
+/* Chat mejorado: hora, botón copiar, listas y enlaces en respuestas */
+.msg-time{color:var(--text4);font-size:8px;margin-left:5px;font-weight:400;letter-spacing:0;}
+.chat-copy{background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px;float:right;padding:0 2px;line-height:1;transition:color var(--t-fast);}
+.chat-copy:hover{color:var(--purple);}
+.msg.ai ul{margin:4px 0 4px 18px;padding:0;}
+.msg.ai li{margin:2px 0;}
+.msg.ai a{color:var(--cyan);text-decoration:underline;}
+.chat-input-area textarea{transition:height .1s,border-color var(--t-fast);}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PASE MÓVIL Y ACCESIBILIDAD (01/12) — nada cortado de 320 a 1280 px, contraste AA
+   Medido con una auditoría por módulo (elementos que se salen de la pantalla o
+   de su caja). Casi todo el marcado de los módulos lleva estilos inline, así que
+   se corrige por patrón desde aquí en vez de tocar cada línea.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Contraste: --text3 (#3d5a73) daba ~2,6:1 sobre el fondo; ahora ~4,7:1 (AA).
+   --text4 sube a ~3,3:1 (placeholders y horas, texto no esencial). */
+:root{--text3:#5f7f99;--text4:#4a6680;}
+
+/* Auditorías (todos los anchos): la fila de tipos tenía nowrap + scroll y el
+   botón "Reset" quedaba fuera de pantalla incluso a 1280 px con el chat abierto. */
+#panel-audits .ed-toolbar{flex-wrap:wrap !important;overflow-x:visible !important;row-gap:6px;}
+#panel-audits .ed-toolbar>div[style*="display:flex"]{flex-wrap:wrap;flex-shrink:1 !important;min-width:0;}
+
+/* Selector plegable de OSINT (solo visible en móvil; el botón lo crea el JS). */
+.osint-picker{display:none;width:100%;min-height:44px;align-items:center;gap:8px;background:var(--bg3);border:1px solid var(--border2);
+  border-radius:var(--r2);color:var(--text);padding:8px 12px;font:12px var(--mono);cursor:pointer;text-align:left;}
+.osint-picker .op-lbl{font-size:10px;color:var(--text3);letter-spacing:1px;text-transform:uppercase;}
+.osint-picker .op-cur{flex:1;color:var(--cyan);}
+.osint-picker .op-chev{color:var(--text2);transition:transform .15s;}
+.osint-tools-sidebar.open .osint-picker .op-chev{transform:rotate(180deg);}
+
+/* Ajustes (todos los anchos): la clave enmascarada es una sola "palabra" larguísima. */
+.settings-status{white-space:normal;overflow-wrap:anywhere;}
+.settings-status span[style*="font-family:var(--mono)"]{word-break:break-all;}
+
+/* Tablet (≤1100): la topbar no cabe con las cuatro píldoras; los contadores ya
+   salen en la barra de estado. La rejilla de flags de nmap pasa a ser flexible. */
+@media(max-width:1100px){
+  .topbar .stat-pill{display:none;}
+  .topbar{gap:8px;}
+  .tb-btn,.tb-btn-api{padding:5px 10px;}
+  .enum-nmap-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));}
+  .enum-nmap-row{flex-wrap:wrap;}
+  .enum-nmap-flag{min-width:0;}
+  .enum-nmap-desc{min-width:0;}
+}
+
+@media(max-width:768px){
+  /* Topbar: las acciones ya están en el cajón (ACCIONES); aquí solo ☰, logo y chat. */
+  .topbar .tb-btn:not(#chatToggle),.topbar .tb-btn-api{display:none;}
+  .topbar .logo{flex:1;}
+  /* Cajón: solo MÓDULOS y ACCIONES; buscador y listas no caben bien a este ancho. */
+  .sidebar .sb-search,.sidebar .sb-nav,.sidebar .sb-panel{display:none !important;}
+  .sidebar{overflow-y:auto;}
+
+  /* Tira de módulos: deslizable a propósito; el degradado lo indica y la activa
+     se centra sola (JS). El cajón tiene también todos los módulos. */
+  .tabs{padding-right:28px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);
+    mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);}
+
+  /* 1) Filas flex: saltan de línea antes que salirse, y sus hijos pueden encoger. */
+  .panel div[style*="display:flex"]:not([style*="column"]),
+  .modal div[style*="display:flex"]:not([style*="column"]),
+  .panel .ed-toolbar,.panel .tools-toolbar,.panel .graph-toolbar,.panel .cmd-search-bar,
+  .panel .osint-query-bar,.panel .osint-result-hd,.panel .enum-cmd-row,.panel .enum-meta,
+  .panel .enum-gen-title,.panel .enum-output,.panel .enum-nmap-row,.panel .wv-detail-hd,
+  .panel .cve-entry,.panel .tool-card-hd,.panel .forensic-timeline,.panel .audit-phase-hd,
+  .panel .enum-acc-hd{flex-wrap:wrap !important;}
+  .panel [style*="display:flex"]>*,.modal [style*="display:flex"]>*,
+  .ed-toolbar>*,.tools-toolbar>*,.graph-toolbar>*,.cmd-search-bar>*,.osint-query-bar>*,
+  .enum-cmd-row>*,.cve-entry>*,.tool-card-hd>*,.wv-detail-hd>*{min-width:0;}
+  .modal .enum-cmd-row,.modal .enum-output,.modal .enum-meta{flex-wrap:wrap;}
+  .modal .enum-cmd-row>*,.modal .enum-output>*{min-width:0;}
+  .modal .enum-cmd-code{flex:1 1 180px;}
+  .panel [style*="display:flex"]{max-width:100%;}
+  .panel [style*="flex-shrink:0"]{flex-shrink:1 !important;}
+
+  /* 2) Textos largos (rutas, comandos, URLs, claves) parten en vez de empujar la caja. */
+  .panel,.modal,.chat-panel{overflow-wrap:break-word;}
+  .cmd-entry-cmd,.cmd-entry-cmd *,.enum-output code,.osint-val,.cve-desc,.tool-url,
+  .wv-desc-txt,.msg code{overflow-wrap:anywhere;}
+  .cve-id{white-space:normal;}
+  .settings-status{white-space:normal;overflow-wrap:anywhere;}
+  .settings-status span[style*="font-family:var(--mono)"]{word-break:break-all;}
+
+  /* 3) Tablas: scroll horizontal propio en vez de romper la página. */
+  .panel table,.modal table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+  .panel select,.modal select{max-width:100%;}
+  .enum-generator{max-width:100%;}
+  .modal .enum-generator,.modal .enum-generator *{min-width:0;}
+
+  /* 4) Rejillas que pedían más ancho del que hay. */
+  .tools-grid{padding:12px;gap:10px;}
+  .enum-nmap-flag{min-width:0;flex-basis:100%;}
+  .enum-gen-label{min-width:0;flex-basis:100%;}
+
+  /* 5) Editor: vídeo y nota corta, una cosa por línea. */
+  #edSourceCard>div:first-child{row-gap:10px;}
+  #edVideoUrl{flex:1 1 calc(100% - 36px) !important;font-size:16px !important;padding:10px 12px !important;}
+  #edSourceBtn{margin-left:auto;min-height:40px;padding:8px 16px !important;font-size:12px !important;}
+  #edBetaNote{margin-top:12px !important;font-size:12px !important;line-height:1.6;font-family:var(--sans) !important;color:var(--text2) !important;}
+  #edToolbar{row-gap:10px;padding:10px 12px;}
+  #noteTitle{flex:1 1 100%;min-width:0;font-size:16px;padding:6px 0;}
+  #edToolbar .btn-ai,#edToolbar .btn-outline,#edToolbar .btn-danger,#edToolbar #btnDownloadNote{min-height:40px;flex:1 1 auto;}
+  #edInicialInstrucciones{padding:12px 14px !important;}
+  .ed-body{padding:12px;}
+
+  /* 6) OSINT: selector plegable ("Herramienta: WHOIS ▾") en vez de la fila
+        deslizable, que dejaba chips cortados en el borde. */
+  .osint-tools-sidebar{display:block;overflow:visible;padding:8px 10px;gap:6px;flex-shrink:0;}
+  .osint-picker{display:flex;}
+  .osint-tools-sidebar:not(.open) .osint-tool-btn,.osint-tools-sidebar:not(.open) .sb-section{display:none;}
+  .osint-tools-sidebar.open{display:flex;flex-wrap:wrap;max-height:62vh;overflow-y:auto;}
+  .osint-tools-sidebar.open .osint-picker{flex-basis:100%;}
+  .osint-tools-sidebar.open .sb-section{flex-basis:100%;padding:6px 2px 0 !important;margin:0 !important;}
+  .osint-tool-btn{width:auto;flex:1 1 calc(50% - 6px);min-width:0;border:1px solid var(--border);border-radius:var(--r);
+    padding:8px 10px;min-height:40px;display:flex;align-items:center;gap:6px;white-space:normal;}
+  .osint-tool-btn.active{border:1px solid var(--cyan);}
+  .osint-query-bar{row-gap:8px;}
+  .osint-query-bar input{flex:1 1 100%;}
+  .osint-query-bar .btn-ai{flex:1 1 auto;min-height:40px;}
+  .osint-query-bar .btn-outline{flex:0 0 48px;min-height:40px;}
+
+  .cmd-search-bar input,.cmd-search-bar select,.tools-toolbar input,.tools-toolbar select{flex:1 1 100%;min-height:40px;}
+
+  /* 7) Subpestañas (Enumeración) y Auditorías. */
+  .enum-subtabs{flex-wrap:wrap;padding:4px 8px;row-gap:2px;}
+  .enum-stab{flex:1 1 auto;min-height:40px;}
+  .audit-item-body{min-width:0;}
+  .audit-item>*{flex-shrink:0;}
+  .audit-item>.audit-item-body{flex-shrink:1;}
+
+  /* 8) Toques cómodos y textos mínimos legibles. */
+  .cmd-list,.cves-body,.enum-section,.osint-body{padding:12px;}
+  .enum-copy-btn,.enum-save-btn,.wv-back,.wv-arsenal-btn,.wv-rce-btn,.edb-badge,.enum-toggle{min-height:36px;display:inline-flex;align-items:center;}
+  .btn-outline,.btn-ai,.btn-green,.btn-danger{min-height:40px;}
+  .panel button:has(>svg),.modal button:has(>svg){min-width:36px;min-height:36px;justify-content:center;}
+  .history-row{min-height:40px;display:flex;align-items:center;}
+  .panel button[onclick^="clearOsintHistory"]{min-height:36px;padding:0 8px !important;}
+  .panel [style*="font-size:8px"],.panel [style*="font-size:9px"]{font-size:10px !important;}
+  .graph-legend{top:auto;bottom:10px;right:10px;padding:8px 10px;max-width:46%;}
+  .graph-info-panel{max-width:calc(100% - 20px);}
+
+  /* 9) Barra de estado: el mensaje se acorta con puntos suspensivos. */
+  .statusbar{gap:8px;}
+  #statusMsg{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+}
+/* ═══ fin PASE MÓVIL Y ACCESIBILIDAD ═══ */
 </style>
 </head>
 <body>
+<a href="#mainContent" class="skip-link">Saltar al contenido</a>
 
 <!-- TOPBAR -->
 <div class="topbar">
-  <div class="logo" onclick="newNote()" title="Ir al editor" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ')newNote()">⬡ CYBER<span>KB</span> <sub>v5.6</sub></div>
+  <button class="hamburger" aria-label="Abrir menú lateral" aria-expanded="false" aria-controls="sidebar" onclick="toggleSidebar()">☰</button>
+  <div class="logo" onclick="newNote()" title="Ir al editor" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' ')newNote()">⬡ CYBER<span>KB</span> <sub>v5.8</sub></div>
   <div class="stat-pill"><b id="stNotes">0</b> notas</div>
   <div class="stat-pill"><b id="stTools">0</b> tools</div>
   <div class="stat-pill"><b id="stCmds">0</b> cmds</div>
@@ -500,8 +890,30 @@ tr.svc-open-row td{background:rgba(0,170,255,.08);}
 </div>
 
 <div class="layout">
+<div class="mobile-backdrop" onclick="closeSidebar()" aria-hidden="true"></div>
 <!-- SIDEBAR -->
-<div class="sidebar">
+<div class="sidebar" id="sidebar">
+  <!-- Navegación móvil (solo visible en el cajón, ≤768px): módulos + acciones -->
+  <nav class="mobile-nav" aria-label="Navegación principal">
+    <div class="mnav-sec">Módulos</div>
+    <button class="mnav-item" onclick="switchTab('editor');closeSidebar()">✎ <span>Editor</span></button>
+    <button class="mnav-item" onclick="switchTab('tools');closeSidebar()">⚙ <span>Herramientas</span></button>
+    <button class="mnav-item" onclick="switchTab('commands');closeSidebar()">⌘ <span>Comandos</span></button>
+    <button class="mnav-item" onclick="switchTab('osint');closeSidebar()">◎ <span>OSINT</span></button>
+    <button class="mnav-item" onclick="switchTab('enum');closeSidebar()">🗺 <span>Enumeración</span></button>
+    <button class="mnav-item" onclick="switchTab('webvuln');closeSidebar()">🕷 <span>Vuln Web</span></button>
+    <button class="mnav-item" onclick="switchTab('graph');closeSidebar()">⬡ <span>Grafo</span></button>
+    <button class="mnav-item" onclick="switchTab('cves');closeSidebar()">⚠ <span>CVEs</span></button>
+    <button class="mnav-item" onclick="switchTab('audits');closeSidebar()">✓ <span>Auditorías</span></button>
+    <button class="mnav-item" onclick="switchTab('mitre');closeSidebar()">⚡ <span>MITRE</span></button>
+    <button class="mnav-item" onclick="switchTab('forensic');closeSidebar()">🔬 <span>Forense</span></button>
+    <div class="mnav-sec">Acciones</div>
+    <button class="mnav-item" onclick="openUploadModal();closeSidebar()">⊕ <span>Subir documento</span></button>
+    <button class="mnav-item" onclick="exportAll();closeSidebar()">↓ <span>Exportar</span></button>
+    <button class="mnav-item" onclick="openSettingsModal();closeSidebar()">🔑 <span>API Keys</span></button>
+    <button class="mnav-item" onclick="toggleChat();closeSidebar()">✦ <span>Asistente IA</span></button>
+    <button class="mnav-item mnav-danger" onclick="resetAllNotes();closeSidebar()">🗑 <span>Reset notas</span></button>
+  </nav>
   <div class="sb-search"><input id="sbSearch" type="text" placeholder="/ buscar..." oninput="doSearch()" autocomplete="off"></div>
   <div class="sb-nav">
     <button class="sb-nav-btn active" onclick="sbTab('cats')" id="sbt-cats">CATS</button>
@@ -523,8 +935,8 @@ tr.svc-open-row td{background:rgba(0,170,255,.08);}
 </div>
 
 <!-- MAIN -->
-<div class="main">
-  <div class="tabs">
+<div class="main" id="mainContent">
+  <div class="tabs" role="tablist" aria-label="Módulos de CyberKB">
     <div class="tab active" onclick="switchTab('editor')" id="tab-editor">✎ EDITOR</div>
     <div class="tab" onclick="switchTab('tools')" id="tab-tools">⚙ HERRAMIENTAS</div>
     <div class="tab" onclick="switchTab('commands')" id="tab-commands">⌘ COMANDOS</div>
@@ -734,8 +1146,8 @@ La IA clasificará el contenido, extraerá comandos, herramientas y CVEs automá
         <button class="os-btn" id="osBtn-google" onclick="setOsFilter('google',this)">🔍 Google Dorks</button>
         <button class="os-btn" id="osBtn-privesc" onclick="setOsFilter('privesc',this)" style="color:#f59e0b;border-color:rgba(245,158,11,.4);">⚡ PrivEsc</button>
       </div>
-      <a href="https://gtfobins.github.io" target="_blank" class="tb-btn" style="font-size:10px;text-decoration:none;" title="GTFOBins — Unix SUID/sudo/cap binaries">GTFOBins ↗</a>
-      <a href="https://lolbas-project.github.io" target="_blank" class="tb-btn" style="font-size:10px;text-decoration:none;" title="LOLBAS — Living Off The Land Binaries (Windows)">LOLBAS ↗</a>
+      <a href="https://gtfobins.github.io" target="_blank" rel="noopener noreferrer" class="tb-btn" style="font-size:10px;text-decoration:none;" title="GTFOBins — Unix SUID/sudo/cap binaries">GTFOBins ↗</a>
+      <a href="https://lolbas-project.github.io" target="_blank" rel="noopener noreferrer" class="tb-btn" style="font-size:10px;text-decoration:none;" title="LOLBAS — Living Off The Land Binaries (Windows)">LOLBAS ↗</a>
       <button class="tb-btn" onclick="openSqliModal()" style="font-size:10px;color:#ff44aa;border-color:rgba(255,68,170,.4);" title="Generador de payloads SQL Injection">💉 SQLi</button>
       <button class="tb-btn" onclick="openShellStabModal()" style="font-size:10px;color:var(--cyan);border-color:rgba(0,221,255,.4);" title="Estabilizar shell — TTY upgrade">🐚 Shell</button>
       <button class="tb-btn" onclick="openRevShellModal()" style="font-size:10px;color:var(--red);border-color:rgba(255,51,68,.4);" title="Generador de Reverse Shells">🔌 RevShell</button>
@@ -1610,7 +2022,7 @@ EXEC xp_cmdshell 'whoami';</pre>
 
 <div class="statusbar">
   <span class="status-dot"></span>
-  <span id="statusMsg">CyberKB v5.6 listo — backend conectado</span>
+  <span id="statusMsg">CyberKB v5.8 listo — backend conectado</span>
   <div id="sbProgressBar" style="display:none;height:3px;background:var(--bg4);border-radius:2px;overflow:hidden;margin:0 10px;width:140px;flex-shrink:0;">
     <div class="upload-progress-fill indeterminate" style="height:100%;"></div>
   </div>
@@ -1719,7 +2131,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>ANTHROPIC_API_KEY</span>
           <span class="settings-badge required">Obligatoria</span>
         </div>
-        <div class="settings-desc">API key de Anthropic (Claude) — <a href="https://console.anthropic.com/" target="_blank" style="color:var(--blue)">console.anthropic.com</a></div>
+        <div class="settings-desc">API key de Anthropic (Claude) — <a href="https://console.anthropic.com/" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">console.anthropic.com</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-ANTHROPIC_API_KEY" placeholder="sk-ant-…" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('ANTHROPIC_API_KEY')">👁</button>
@@ -1732,7 +2144,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>OPENAI_API_KEY</span>
           <span class="settings-badge free">Gratis (limitado)</span>
         </div>
-        <div class="settings-desc">OpenAI — solo para transcribir vídeos sin subtítulos oficiales (lector de vídeo, Cinéfilo) — <a href="https://platform.openai.com/api-keys" target="_blank" style="color:var(--blue)">platform.openai.com</a></div>
+        <div class="settings-desc">OpenAI — solo para transcribir vídeos sin subtítulos oficiales (lector de vídeo, Cinéfilo) — <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">platform.openai.com</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-OPENAI_API_KEY" placeholder="sk-…" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('OPENAI_API_KEY')">👁</button>
@@ -1745,7 +2157,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>VIRUSTOTAL_API_KEY</span>
           <span class="settings-badge free">Gratis</span>
         </div>
-        <div class="settings-desc">VirusTotal — <a href="https://www.virustotal.com/gui/my-apikey" target="_blank" style="color:var(--blue)">virustotal.com</a></div>
+        <div class="settings-desc">VirusTotal — <a href="https://www.virustotal.com/gui/my-apikey" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">virustotal.com</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-VIRUSTOTAL_API_KEY" placeholder="64 caracteres hex" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('VIRUSTOTAL_API_KEY')">👁</button>
@@ -1758,7 +2170,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>ABUSEIPDB_API_KEY</span>
           <span class="settings-badge free">Gratis (1000/día)</span>
         </div>
-        <div class="settings-desc">AbuseIPDB IP reputation — <a href="https://www.abuseipdb.com/api" target="_blank" style="color:var(--blue)">abuseipdb.com</a></div>
+        <div class="settings-desc">AbuseIPDB IP reputation — <a href="https://www.abuseipdb.com/api" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">abuseipdb.com</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-ABUSEIPDB_API_KEY" placeholder="API key…" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('ABUSEIPDB_API_KEY')">👁</button>
@@ -1771,7 +2183,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>MALWAREBAZAAR_API_KEY</span>
           <span class="settings-badge free">Gratis</span>
         </div>
-        <div class="settings-desc">MalwareBazaar (abuse.ch) hash lookup — <a href="https://bazaar.abuse.ch/api/" target="_blank" style="color:var(--blue)">bazaar.abuse.ch</a></div>
+        <div class="settings-desc">MalwareBazaar (abuse.ch) hash lookup — <a href="https://bazaar.abuse.ch/api/" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">bazaar.abuse.ch</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-MALWAREBAZAAR_API_KEY" placeholder="API key…" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('MALWAREBAZAAR_API_KEY')">👁</button>
@@ -1784,7 +2196,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>HIBP_API_KEY</span>
           <span class="settings-badge paid">~$3.50/mes</span>
         </div>
-        <div class="settings-desc">Have I Been Pwned — búsqueda por email (dominio funciona sin key) — <a href="https://haveibeenpwned.com/API/Key" target="_blank" style="color:var(--blue)">haveibeenpwned.com</a></div>
+        <div class="settings-desc">Have I Been Pwned — búsqueda por email (dominio funciona sin key) — <a href="https://haveibeenpwned.com/API/Key" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">haveibeenpwned.com</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-HIBP_API_KEY" placeholder="API key…" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('HIBP_API_KEY')">👁</button>
@@ -1797,7 +2209,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>LEAKRADAR_API_KEY</span>
           <span class="settings-badge paid">DeHashed compatible</span>
         </div>
-        <div class="settings-desc">Búsqueda de credenciales filtradas por email/dominio — <a href="https://dehashed.com" target="_blank" style="color:var(--blue)">dehashed.com</a></div>
+        <div class="settings-desc">Búsqueda de credenciales filtradas por email/dominio — <a href="https://dehashed.com" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">dehashed.com</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-LEAKRADAR_API_KEY" placeholder="API key…" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('LEAKRADAR_API_KEY')">👁</button>
@@ -1810,7 +2222,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>ANYRUN_API_KEY</span>
           <span class="settings-badge free">Gratis (tier limitado)</span>
         </div>
-        <div class="settings-desc">Any.run sandbox — análisis forense automático — <a href="https://any.run/plans/" target="_blank" style="color:var(--blue)">any.run</a></div>
+        <div class="settings-desc">Any.run sandbox — análisis forense automático — <a href="https://any.run/plans/" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">any.run</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-ANYRUN_API_KEY" placeholder="API key…" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('ANYRUN_API_KEY')">👁</button>
@@ -1823,7 +2235,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>HUNTER_API_KEY</span>
           <span class="settings-badge free">Gratis (25/mes)</span>
         </div>
-        <div class="settings-desc">Hunter.io email finder — <a href="https://hunter.io/api-keys" target="_blank" style="color:var(--blue)">hunter.io</a></div>
+        <div class="settings-desc">Hunter.io email finder — <a href="https://hunter.io/api-keys" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">hunter.io</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-HUNTER_API_KEY" placeholder="API key…" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('HUNTER_API_KEY')">👁</button>
@@ -1836,7 +2248,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>SHODAN_API_KEY</span>
           <span class="settings-badge paid">De pago</span>
         </div>
-        <div class="settings-desc">Shodan — <a href="https://account.shodan.io/" target="_blank" style="color:var(--blue)">account.shodan.io</a></div>
+        <div class="settings-desc">Shodan — <a href="https://account.shodan.io/" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">account.shodan.io</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-SHODAN_API_KEY" placeholder="API key…" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('SHODAN_API_KEY')">👁</button>
@@ -1849,7 +2261,7 @@ EXEC xp_cmdshell 'whoami';</pre>
           <span>URLSCAN_API_KEY</span>
           <span class="settings-badge free">Gratis</span>
         </div>
-        <div class="settings-desc">URLscan.io (envío de URLs) — <a href="https://urlscan.io/user/profile/" target="_blank" style="color:var(--blue)">urlscan.io</a></div>
+        <div class="settings-desc">URLscan.io (envío de URLs) — <a href="https://urlscan.io/user/profile/" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">urlscan.io</a></div>
         <div class="settings-input-row">
           <input type="password" class="settings-input" id="sk-URLSCAN_API_KEY" placeholder="API key…" autocomplete="off">
           <button class="settings-eye" onclick="toggleKeyVis('URLSCAN_API_KEY')">👁</button>
@@ -2589,7 +3001,7 @@ function showAIResult(res){
     html+=`<div class="ai-section"><div class="ai-section-title">Herramientas detectadas (${res.tools.length})</div><div class="ai-section-body">`;
     res.tools.forEach(t=>{
       html+=t.url
-        ?`<a href="${esc(t.url)}" target="_blank" class="tool-chip">⚙ ${esc(t.name)} ↗</a>`
+        ?`<a href="${safeUrl(t.url)}" target="_blank" rel="noopener noreferrer" class="tool-chip">⚙ ${esc(t.name)} ↗</a>`
         :`<span class="tool-chip">⚙ ${esc(t.name)}</span>`;
     });
     html+='</div></div>';
@@ -2597,7 +3009,7 @@ function showAIResult(res){
   if(res.cves&&res.cves.length){
     html+=`<div class="ai-section"><div class="ai-section-title">CVEs (${res.cves.length})</div><div class="ai-section-body">`;
     res.cves.forEach(c=>{
-      html+=`<a href="https://nvd.nist.gov/vuln/detail/${esc(c.cve_id||c.id)}" target="_blank" class="cve-chip">⚠ ${esc(c.cve_id||c.id)}</a>`;
+      html+=`<a href="https://nvd.nist.gov/vuln/detail/${esc(c.cve_id||c.id)}" target="_blank" rel="noopener noreferrer" class="cve-chip">⚠ ${esc(c.cve_id||c.id)}</a>`;
     });
     html+='</div></div>';
   }
@@ -2668,11 +3080,11 @@ async function uploadFile(file,modal=false){
       // El botón solo dispara la descarga; el nombre lo pone ya el servidor
       // (Content-Disposition: attachment; filename="resumen_<id>.pdf").
       const pdf=(data.escritor||{}).pdf_url;
-      const dlBtn=pdf?`<a href="${pdf}" download style="display:inline-block;margin-top:10px;background:var(--green);border:none;color:#000;font-weight:700;font-size:11px;padding:7px 16px;border-radius:var(--r);font-family:var(--mono);text-decoration:none;">⬇ Descargar resumen</a>`:'';
+      const dlBtn=pdf?`<a href="${safeUrl(pdf)}" download style="display:inline-block;margin-top:10px;background:var(--green);border:none;color:#000;font-weight:700;font-size:11px;padding:7px 16px;border-radius:var(--r);font-family:var(--mono);text-decoration:none;">⬇ Descargar resumen</a>`:'';
       rhtml=`<div class="osint-result-card" style="margin-top:8px;">
           <div class="osint-result-hd">Resultado del análisis</div>
           <div class="osint-kv">
-            <span class="osint-key">Categoría</span><span class="osint-val"><span class="cat-badge cat-${n.category}">${catLabel(n.category)}</span></span>
+            <span class="osint-key">Categoría</span><span class="osint-val"><span class="cat-badge cat-${esc(n.category)}">${esc(catLabel(n.category))}</span></span>
             <span class="osint-key">Tema</span><span class="osint-val">${esc(n.subcategory||'—')}</span>
             <span class="osint-key">Herramientas</span><span class="osint-val">${(n.tools||[]).map(t=>esc(t.name)).join(', ')||'—'}</span>
             <span class="osint-key">Comandos</span><span class="osint-val">${(n.commands||[]).length}</span>
@@ -2745,13 +3157,13 @@ function renderToolsGrid(){
         <div class="tool-icon">${icon}</div>
         <div style="flex:1;min-width:0">
           <div class="tool-name">${esc(t.name)}</div>
-          ${t.url?`<a href="${esc(t.url)}" target="_blank" class="tool-url" onclick="event.stopPropagation()">↗ ${esc(t.url.replace(/^https?:\/\//,''))}</a>`:'<span class="tool-url" style="color:var(--text3)">Sin URL</span>'}
+          ${t.url?`<a href="${safeUrl(t.url)}" target="_blank" rel="noopener noreferrer" class="tool-url" onclick="event.stopPropagation()">↗ ${esc(t.url.replace(/^https?:\/\//,''))}</a>`:'<span class="tool-url" style="color:var(--text3)">Sin URL</span>'}
         </div>
       </div>
       ${t.description?`<div class="tool-desc">${esc(t.description)}</div>`:''}
       <div class="tool-footer">
         ${isWeb?`<span class="tool-badge" style="color:var(--cyan);border-color:var(--cyan);background:rgba(0,221,255,.1)">🌐 Web</span>`:`<span class="tool-badge" style="color:var(--green);border-color:var(--green);background:rgba(0,255,136,.1)">⚙ SW</span>`}
-        ${t.category?`<span class="tool-badge" style="${catStyle}">${catLabel(t.category)}</span>`:''}
+        ${t.category?`<span class="tool-badge" style="${catStyle}">${esc(catLabel(t.category))}</span>`:''}
         ${t.requires_api?`<span class="tool-badge" style="color:var(--orange);border-color:var(--orange);background:rgba(255,102,0,.1)">API Key</span>`:''}
         <span class="tool-mentions">×${t.mention_count} mención${t.mention_count!==1?'es':''}</span>
       </div>
@@ -2782,8 +3194,8 @@ async function openToolModal(id){
     const t=await API.get('/api/tools/'+id);
     document.getElementById('tmName').textContent='⚙ '+t.name;
     let html=`<div class="osint-kv" style="margin-bottom:10px;">`;
-    if(t.url) html+=`<span class="osint-key">URL</span><span class="osint-val"><a href="${esc(t.url)}" target="_blank" style="color:var(--blue)">${esc(t.url)}</a></span>`;
-    if(t.category) html+=`<span class="osint-key">Categoría</span><span class="osint-val"><span class="cat-badge cat-${t.category}">${catLabel(t.category)}</span></span>`;
+    if(t.url) html+=`<span class="osint-key">URL</span><span class="osint-val"><a href="${safeUrl(t.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">${esc(t.url)}</a></span>`;
+    if(t.category) html+=`<span class="osint-key">Categoría</span><span class="osint-val"><span class="cat-badge cat-${esc(t.category)}">${esc(catLabel(t.category))}</span></span>`;
     html+=`<span class="osint-key">Menciones</span><span class="osint-val">×${t.mention_count}</span>`;
     if(t.requires_api) html+=`<span class="osint-key">API Key</span><span class="osint-val" style="color:var(--orange)">Requiere API key${t.api_info?' — '+esc(t.api_info):''}</span>`;
     html+=`</div>`;
@@ -3125,7 +3537,7 @@ function renderOsintResult(tool,q,data){
     html+=_kv([
       ['URL', data.url],
       ['Disponible', _badge(data.available,'Sí','No')],
-      ['Snapshot más reciente', data.closest ? `<a href="${esc(data.closest)}" target="_blank" style="color:var(--blue)">${esc(data.timestamp?.replace(/(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/,'$1-$2-$3 $4:$5'))}</a>` : '—'],
+      ['Snapshot más reciente', data.closest ? `<a href="${safeUrl(data.closest)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">${esc(data.timestamp?.replace(/(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/,'$1-$2-$3 $4:$5'))}</a>` : '—'],
     ]);
     if(data.snapshots?.length){
       html+=_section(`Historial (${data.snapshots.length} snapshots)`,`
@@ -3135,7 +3547,7 @@ function renderOsintResult(tool,q,data){
             <td style="padding:3px 6px">${esc(s.human||s.timestamp)}</td>
             <td style="padding:3px 6px;color:${s.statuscode==='200'?'var(--green)':'var(--orange)'}">${esc(s.statuscode)}</td>
             <td style="padding:3px 6px;color:var(--text3)">${esc((s.mimetype||'').split(';')[0])}</td>
-            <td style="padding:3px 6px"><a href="${esc(s.archive_url||'')}" target="_blank" style="color:var(--blue)">ver</a></td>
+            <td style="padding:3px 6px"><a href="${safeUrl(s.archive_url||'')}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">ver</a></td>
           </tr>`).join('')}
         </table>`);
     }
@@ -3159,7 +3571,7 @@ function renderOsintResult(tool,q,data){
   } else if(tool==='robots'){
     if(data.disallowed?.length) html+=_section(`Rutas bloqueadas (${data.disallowed.length})`,`<div class="osint-sub-list">${_chips(data.disallowed.slice(0,60))}</div>`);
     if(data.allowed?.length) html+=_section('Rutas permitidas explícitamente',`<div class="osint-sub-list">${_chips(data.allowed.slice(0,20))}</div>`);
-    if(data.sitemap_urls?.length) html+=_section('Sitemaps',data.sitemap_urls.map(u=>`<div><a href="${esc(u)}" target="_blank" style="color:var(--blue);font-size:11px">${esc(u)}</a></div>`).join(''));
+    if(data.sitemap_urls?.length) html+=_section('Sitemaps',data.sitemap_urls.map(u=>`<div><a href="${safeUrl(u)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue);font-size:11px">${esc(u)}</a></div>`).join(''));
     if(data.robots) html+=_section('Contenido completo',`<pre class="code-block" style="max-height:250px;overflow-y:auto;white-space:pre-wrap;font-size:10px">${esc(data.robots)}</pre>`);
     if(data.error&&!data.robots) html+=`<div style="color:var(--orange);font-size:12px">${esc(data.error)}</div>`;
 
@@ -3177,7 +3589,7 @@ function renderOsintResult(tool,q,data){
       ['Proxy/VPN', _badge(!data.proxy,'No','Sí — posible VPN/proxy')],
       ['Hosting', _badge(!data.hosting,'No hosting','Hosting/datacenter')],
     ]);
-    if(data.lat&&data.lon) html+=`<div style="margin-top:8px"><a href="https://maps.google.com/?q=${data.lat},${data.lon}" target="_blank" style="color:var(--blue);font-size:12px">📍 Ver en Google Maps (${data.lat}, ${data.lon})</a></div>`;
+    if(data.lat&&data.lon) html+=`<div style="margin-top:8px"><a href="https://maps.google.com/?q=${data.lat},${data.lon}" target="_blank" rel="noopener noreferrer" style="color:var(--blue);font-size:12px">📍 Ver en Google Maps (${data.lat}, ${data.lon})</a></div>`;
 
   // ── REVERSE DNS ────────────────────────────────────────
   } else if(tool==='reverse-dns'){
@@ -3209,7 +3621,7 @@ function renderOsintResult(tool,q,data){
     if(data.hibp){
       const h=data.hibp;
       if(h.error){
-        html+=_section('Have I Been Pwned',`<div style="color:var(--text3);font-size:11px">${esc(h.error)}${h.info?` — <a href="${esc(h.info.match(/https?:\/\/\S+/)?.[0]||'')}" target="_blank" style="color:var(--blue)">Más info</a>`:''}</div>`);
+        html+=_section('Have I Been Pwned',`<div style="color:var(--text3);font-size:11px">${esc(h.error)}${h.info?` — <a href="${safeUrl(h.info.match(/https?:\/\/\S+/)?.[0]||'')}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">Más info</a>`:''}</div>`);
       } else if(!h.breaches?.length){
         html+=_section('Have I Been Pwned',`<div style="color:var(--green);font-size:12px">✓ No encontrado en ninguna brecha conocida.</div>`);
       } else {
@@ -3282,7 +3694,7 @@ function renderOsintResult(tool,q,data){
   // ── HTTP HEADERS ───────────────────────────────────────
   } else if(tool==='headers'){
     html+=_kv([
-      ['URL final', `<a href="${esc(String(data.url))}" target="_blank" style="color:var(--blue)">${esc(String(data.url))}</a>`],
+      ['URL final', `<a href="${safeUrl(String(data.url))}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">${esc(String(data.url))}</a>`],
       ['HTTP', String(data.status_code)],
       ['Servidor', data.headers?.['server']||data.headers?.['Server']||'—'],
       ['X-Powered-By', data.headers?.['x-powered-by']||'—'],
@@ -3320,7 +3732,7 @@ function renderOsintResult(tool,q,data){
           ${mal?'<span style="color:var(--red);font-size:10px;border:1px solid var(--red);padding:1px 6px;border-radius:8px;flex-shrink:0;margin-left:8px">MALICIOSO</span>':''}
         </div>
         ${_kv([['Dominio',r.domain],['IP',r.ip],['País',r.country],['Servidor',r.server],['Escaneado',r.scanned_at]])}
-        ${r.result_url?`<div style="margin-top:6px"><a href="${esc(r.result_url)}" target="_blank" style="color:var(--blue);font-size:11px">Ver reporte completo →</a></div>`:''}
+        ${r.result_url?`<div style="margin-top:6px"><a href="${safeUrl(r.result_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue);font-size:11px">Ver reporte completo →</a></div>`:''}
       </div>`;
     });
     if(!(data.results?.length)) html+=`<div style="color:var(--text3);font-size:12px">Sin resultados para esta consulta.</div>`;
@@ -3471,7 +3883,7 @@ function renderOsintResult(tool,q,data){
     ]);
     if(data.tags?.length) html+=_section('Tags',`<div class="osint-sub-list">${_chips(data.tags)}</div>`);
     if(data.imphash) html+=_section('Hashes adicionales',_kv([['Imphash',`<code>${esc(data.imphash)}</code>`],['SSDeep',`<code style="font-size:9px">${esc(data.ssdeep||'')}</code>`]]));
-    html+=_section('Enlace',`<a href="https://bazaar.abuse.ch/sample/${esc(data.sha256)}/" target="_blank" style="color:var(--blue);font-size:12px">Ver en MalwareBazaar →</a>`);
+    html+=_section('Enlace',`<a href="https://bazaar.abuse.ch/sample/${esc(data.sha256)}/" target="_blank" rel="noopener noreferrer" style="color:var(--blue);font-size:12px">Ver en MalwareBazaar →</a>`);
   }
 
   html+='</div>';
@@ -3581,7 +3993,7 @@ function showGraphInfo(d, allEdges, nodeById){
     const tid=d.name.match(/T\d{4}(\.\d{3})?/i);
     if(tid){
       const url='https://attack.mitre.org/techniques/'+tid[0].replace('.','/');
-      extra+=`<div style="margin-top:8px;"><a href="${url}" target="_blank"
+      extra+=`<div style="margin-top:8px;"><a href="${safeUrl(url)}" target="_blank" rel="noopener noreferrer"
         style="font-size:10px;color:#f59e0b;text-decoration:none;font-family:var(--mono);">
         ⚡ Ver en ATT&amp;CK →</a></div>`;
     }
@@ -3770,15 +4182,15 @@ async function lookupCVE(id){
         <div class="cve-id">${esc(d.cve_id)}</div>
         ${d.severity?`<span class="cve-sev sev-${sev}">${esc(d.severity)}</span>`:''}
         ${d.cvss!=null?`<div style="font-size:10px;font-family:var(--mono);color:var(--text3);margin-top:3px">CVSS ${d.cvss}</div>`:''}
-        <a href="https://nvd.nist.gov/vuln/detail/${esc(d.cve_id)}" target="_blank" class="nvd-link">↗ NVD</a>
-        <a href="https://www.exploit-db.com/search?cve=${esc(d.cve_id)}" target="_blank" class="nvd-link" style="color:var(--orange);border-color:rgba(255,102,0,.3);">↗ EDB</a>
+        <a href="https://nvd.nist.gov/vuln/detail/${esc(d.cve_id)}" target="_blank" rel="noopener noreferrer" class="nvd-link">↗ NVD</a>
+        <a href="https://www.exploit-db.com/search?cve=${esc(d.cve_id)}" target="_blank" rel="noopener noreferrer" class="nvd-link" style="color:var(--orange);border-color:rgba(255,102,0,.3);">↗ EDB</a>
       </div>
       <div class="cve-body">
         <div class="cve-desc">${esc(d.description||'Sin descripción')}</div>
         ${d.cwe&&d.cwe.length?`<div style="margin-top:6px;font-size:10px;font-family:var(--mono);color:var(--purple)">${d.cwe.map(esc).join(' · ')}</div>`:''}
         ${d.published?`<div style="font-size:10px;color:var(--text3);margin-top:4px">Publicado ${esc(d.published)}${d.modified?' · Modificado '+esc(d.modified):''}</div>`:''}
         ${d.vector?`<div style="font-size:9px;color:var(--text3);font-family:var(--mono);margin-top:2px">${esc(d.vector)}</div>`:''}
-        ${d.references&&d.references.length?`<div style="margin-top:6px;font-size:10px;color:var(--text3)">Referencias: ${d.references.slice(0,4).map(u=>`<a href="${esc(u)}" target="_blank" style="color:var(--blue)">↗</a>`).join(' ')}</div>`:''}
+        ${d.references&&d.references.length?`<div style="margin-top:6px;font-size:10px;color:var(--text3)">Referencias: ${d.references.slice(0,4).map(u=>`<a href="${safeUrl(u)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">↗</a>`).join(' ')}</div>`:''}
         <div id="lookupEdb" style="margin-top:8px;font-size:11px;color:var(--text3)">⟳ Buscando exploits en Exploit-DB…</div>
         <div style="margin-top:10px;"><button class="btn-outline" onclick="saveLookedCVE(this)">💾 Guardar en KB</button></div>
       </div>
@@ -3789,11 +4201,11 @@ async function lookupCVE(id){
       const el=document.getElementById('lookupEdb');
       if(el){
         if(edb.error && !(edb.count>0)){
-          el.innerHTML=`<span style="font-size:11px;color:var(--orange)">⚠ Exploit-DB no respondió (${esc(edb.error)}). <a href="#" onclick="lookupCVE('${esc(d.cve_id)}');return false;" style="color:var(--cyan)">reintentar</a></span>`;
+          el.innerHTML=`<span style="font-size:11px;color:var(--orange)">⚠ Exploit-DB no respondió (${esc(edb.error)}). <a href="#" onclick="lookupCVE('${jsq(d.cve_id)}');return false;" style="color:var(--cyan)">reintentar</a></span>`;
         } else {
           el.innerHTML = edb.count>0
             ? `<div style="font-size:10px;color:var(--text3);font-family:var(--mono);margin-bottom:4px">🔥 ${edb.count} EXPLOIT(S) EN EXPLOIT-DB:</div>`+
-              edb.exploits.map(e=>`<div style="display:flex;gap:6px;align-items:center;margin-bottom:2px;">${e.verified?'<span style="color:var(--green);font-size:10px">✓</span>':'<span style="color:var(--text3);font-size:10px">·</span>'}<a href="${esc(e.url)}" target="_blank" style="font-size:11px;color:var(--orange)">${esc(e.title||e.id)}</a><span style="font-size:10px;color:var(--text3)">${esc(e.date)}</span></div>`).join('')
+              edb.exploits.map(e=>`<div style="display:flex;gap:6px;align-items:center;margin-bottom:2px;">${e.verified?'<span style="color:var(--green);font-size:10px">✓</span>':'<span style="color:var(--text3);font-size:10px">·</span>'}<a href="${safeUrl(e.url)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:var(--orange)">${esc(e.title||e.id)}</a><span style="font-size:10px;color:var(--text3)">${esc(e.date)}</span></div>`).join('')
             : '<span style="font-size:11px;color:var(--text3)">Sin exploit conocido en Exploit-DB.</span>';
         }
       }
@@ -3863,7 +4275,7 @@ function renderCVEs(){
     // ofrecemos buscarlo en NVD en vez de decir simplemente "sin CVEs".
     const qt=q.trim();
     if(/^cve-\d{4}-\d{4,}$/i.test(qt)){
-      document.getElementById('cvesList').innerHTML=`<div class="empty-msg">No tienes <b>${esc(qt.toUpperCase())}</b> en tu KB.<br><button class="btn-outline" style="margin-top:10px" onclick="lookupCVE('${esc(qt.toUpperCase())}')">🔎 Buscar en NVD</button></div>`;
+      document.getElementById('cvesList').innerHTML=`<div class="empty-msg">No tienes <b>${esc(qt.toUpperCase())}</b> en tu KB.<br><button class="btn-outline" style="margin-top:10px" onclick="lookupCVE('${jsq(qt.toUpperCase())}')">🔎 Buscar en NVD</button></div>`;
     } else {
       document.getElementById('cvesList').innerHTML='<div class="empty-msg">Sin CVEs registrados.</div>';
     }
@@ -3876,17 +4288,17 @@ function renderCVEs(){
       ? (edbCached.count>0
           ? `<span class="edb-badge edb-found" title="${edbCached.count} exploit(s) en Exploit-DB">🔥 ${edbCached.count} EXPLOIT${edbCached.count>1?'S':''}</span>`
           : `<span class="edb-badge edb-none">Sin exploit conocido</span>`)
-      : `<span class="edb-badge edb-pending" id="edb-${c.cve_id.replace(/[^a-z0-9]/gi,'_')}" onclick="loadEDB('${esc(c.cve_id)}',this)">EDB ▸</span>`;
+      : `<span class="edb-badge edb-pending" id="edb-${c.cve_id.replace(/[^a-z0-9]/gi,'_')}" onclick="loadEDB('${jsq(c.cve_id)}',this)">EDB ▸</span>`;
     return `
     <div class="cve-entry" id="cve-entry-${c.id}">
       <div>
         <div class="cve-id">${esc(c.cve_id)}</div>
         ${c.severity?`<span class="cve-sev ${sevClass}">${esc(c.severity)}</span>`:''}
         ${c.cvss?`<div style="font-size:10px;font-family:var(--mono);color:var(--text3);margin-top:3px">CVSS ${c.cvss}</div>`:''}
-        <a href="https://nvd.nist.gov/vuln/detail/${esc(c.cve_id)}" target="_blank" class="nvd-link">↗ NVD</a>
-        <a href="https://www.exploit-db.com/search?cve=${esc(c.cve_id)}" target="_blank" class="nvd-link" style="color:var(--orange);border-color:rgba(255,102,0,.3);">↗ EDB</a>
-        <button class="nvd-link" style="cursor:pointer;background:none;border:none;padding:0;color:var(--cyan);" onclick="enrichCVE('${esc(c.cve_id)}',this)" title="Rellenar CVSS, severidad y descripción oficiales desde NVD">↻ Enriquecer</button>
-        <button class="nvd-link" style="cursor:pointer;background:none;border:none;padding:0;color:var(--red);" onclick="deleteCVE(${c.id},'${esc(c.cve_id)}',this)" title="Borrar este CVE de la KB">🗑 Borrar</button>
+        <a href="https://nvd.nist.gov/vuln/detail/${esc(c.cve_id)}" target="_blank" rel="noopener noreferrer" class="nvd-link">↗ NVD</a>
+        <a href="https://www.exploit-db.com/search?cve=${esc(c.cve_id)}" target="_blank" rel="noopener noreferrer" class="nvd-link" style="color:var(--orange);border-color:rgba(255,102,0,.3);">↗ EDB</a>
+        <button class="nvd-link" style="cursor:pointer;background:none;border:none;padding:0;color:var(--cyan);" onclick="enrichCVE('${jsq(c.cve_id)}',this)" title="Rellenar CVSS, severidad y descripción oficiales desde NVD">↻ Enriquecer</button>
+        <button class="nvd-link" style="cursor:pointer;background:none;border:none;padding:0;color:var(--red);" onclick="deleteCVE(${c.id},'${jsq(c.cve_id)}',this)" title="Borrar este CVE de la KB">🗑 Borrar</button>
         <div style="margin-top:6px;">${edbBadge}</div>
       </div>
       <div class="cve-body">
@@ -3931,7 +4343,7 @@ async function loadEDB(cveId, badgeEl){
             detailEl.innerHTML=`<div style="font-size:10px;color:var(--text3);margin-bottom:4px;font-family:var(--mono)">EXPLOITS EN EXPLOIT-DB:</div>`+
               data.exploits.map(e=>`<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
                 ${e.verified?'<span style="color:var(--green);font-size:10px">✓</span>':'<span style="color:var(--text3);font-size:10px">·</span>'}
-                <a href="${esc(e.url)}" target="_blank" style="font-size:11px;color:var(--orange)">${esc(e.title||e.id)}</a>
+                <a href="${safeUrl(e.url)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:var(--orange)">${esc(e.title||e.id)}</a>
                 <span style="font-size:10px;color:var(--text3)">${esc(e.date)} ${e.type?'· '+esc(e.type):''} ${e.platform?'· '+esc(e.platform):''}</span>
               </div>`).join('');
           }
@@ -3956,41 +4368,88 @@ function toggleChat(){
 
 function chatKeydown(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendChat();}}
 
+let _chatBusy=false;
 async function sendChat(){
   const input=document.getElementById('chatInput');
   const q=input.value.trim();
-  if(!q) return;
-  addChatMsg('user',q);
+  if(!q||_chatBusy) return;
+  _chatBusy=true;
+  _chatSetBusy(true);
+  addChatMsg('user',esc(q));
   input.value='';
+  _chatAutoGrow(input);
   addChatMsg('ai','<span class="dots"><span></span><span></span><span></span></span>',true);
   try{
     const res=await API.post('/api/chat',{question:q});
     updateLastAI(formatAIText(res.answer||'Sin respuesta'));
-  }catch(e){updateLastAI('<span style="color:var(--red)">Error: '+esc(e.message)+'</span>');}
+  }catch(e){updateLastAI('<span style="color:var(--red)">⚠ Error: '+esc(e.message)+'</span>');}
+  finally{_chatBusy=false;_chatSetBusy(false);input.focus();}
 }
+
+function _chatSetBusy(busy){
+  document.querySelectorAll('.chat-btns .btn-ai').forEach(b=>{b.disabled=busy;b.textContent=busy?'Pensando…':'Enviar';});
+}
+function _chatAutoGrow(ta){ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,140)+'px';}
 
 function sendQP(el){document.getElementById('chatInput').value=el.textContent;sendChat();}
 
+function _hhmm(){const d=new Date();return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0');}
+
 function addChatMsg(role,html,loading=false){
   const div=document.createElement('div');
-  div.innerHTML=`<div class="msg-lbl">${role==='user'?'TÚ':'IA'}</div><div class="msg ${role} ${loading?'loading':''}">${html}</div>`;
-  document.getElementById('chatMsgs').appendChild(div);
-  document.getElementById('chatMsgs').scrollTop=9999;
+  const lbl=role==='user'?'TÚ':'IA';
+  const copyBtn=(role==='ai'&&!loading)?`<button class="chat-copy" title="Copiar respuesta" aria-label="Copiar respuesta" onclick="_chatCopy(this)">⎘</button>`:'';
+  div.innerHTML=`<div class="msg-lbl">${lbl} <span class="msg-time">${_hhmm()}</span>${copyBtn}</div><div class="msg ${role} ${loading?'loading':''}">${html}</div>`;
+  const box=document.getElementById('chatMsgs');
+  box.appendChild(div);box.scrollTop=box.scrollHeight;
 }
 
 function updateLastAI(html){
   const msgs=document.querySelectorAll('.msg.loading');
-  if(msgs.length) msgs[msgs.length-1].innerHTML=html;
-  else addChatMsg('ai',html);
-  document.querySelectorAll('.msg.loading').forEach(m=>m.classList.remove('loading'));
-  document.getElementById('chatMsgs').scrollTop=9999;
+  if(msgs.length){
+    const m=msgs[msgs.length-1];
+    m.innerHTML=html;m.classList.remove('loading');
+    // añadir botón copiar a la etiqueta de este mensaje ya resuelto
+    const lblEl=m.previousElementSibling;
+    if(lblEl&&lblEl.classList.contains('msg-lbl')&&!lblEl.querySelector('.chat-copy')){
+      const b=document.createElement('button');b.className='chat-copy';b.title='Copiar respuesta';
+      b.setAttribute('aria-label','Copiar respuesta');b.textContent='⎘';b.onclick=()=>_chatCopy(b);
+      lblEl.appendChild(b);
+    }
+  } else { addChatMsg('ai',html); }
+  const box=document.getElementById('chatMsgs');box.scrollTop=box.scrollHeight;
 }
 
+function _chatCopy(btn){
+  const lbl=btn.closest('.msg-lbl');
+  const msg=lbl&&lbl.nextElementSibling;
+  if(!msg) return;
+  navigator.clipboard.writeText(msg.innerText).then(()=>{
+    const o=btn.textContent;btn.textContent='✓';setTimeout(()=>btn.textContent=o,1200);
+  });
+}
+
+/* Markdown seguro para el chat: escapa primero y solo permite enlaces http(s)
+   con rel=noopener (de paso cubre S14/S22 en esta superficie). Soporta bloques
+   ```código```, `código en línea`, **negrita**, listas y enlaces. */
 function formatAIText(text){
-  return esc(text)
-    .replace(/`([^`]+)`/g,'<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')
-    .replace(/\n/g,'<br>');
+  const parts=String(text).split('```');
+  let out='';
+  parts.forEach((part,i)=>{
+    if(i%2===1){
+      const code=part.replace(/^[a-zA-Z0-9_-]+\r?\n/,'').replace(/^\n|\n$/g,'');
+      out+='<pre>'+esc(code)+'</pre>';
+    }else{
+      let t=esc(part);
+      t=t.replace(/`([^`]+)`/g,'<code>$1</code>');
+      t=t.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
+      t=t.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      t=t.replace(/(?:^|\n)((?:\s*[-*] .+(?:\n|$))+)/g,(m,blk)=>'\n<ul>'+blk.trim().split('\n').map(li=>'<li>'+li.replace(/^\s*[-*]\s/,'')+'</li>').join('')+'</ul>');
+      t=t.replace(/\n/g,'<br>').replace(/<br>\s*(<\/?ul>)/g,'$1').replace(/(<\/?ul>)\s*<br>/g,'$1');
+      out+=t;
+    }
+  });
+  return out;
 }
 
 // ─── TABS ─────────────────────────────────────────────────────────────────────
@@ -4236,14 +4695,14 @@ function renderMitreTactics(tactics){
         : `<span style="font-size:9px;color:var(--text3)">manual</span>`;
       cards+=`<div style="background:var(--bg3);border:1px solid ${col}44;border-radius:6px;padding:7px 10px;min-width:200px;max-width:290px;flex:1;">
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
-          <a href="${turl}" target="_blank" style="font-size:11px;font-family:var(--mono);color:${col};text-decoration:none;background:${col}22;padding:1px 6px;border-radius:4px;">${esc(tid)}</a>
+          <a href="${safeUrl(turl)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;font-family:var(--mono);color:${col};text-decoration:none;background:${col}22;padding:1px 6px;border-radius:4px;">${esc(tid)}</a>
           <div style="flex:1"></div>
-          <button onclick="deleteMitreTech('${esc(tid)}',event)" title="Quitar del módulo" style="background:none;border:none;color:var(--red);cursor:pointer;padding:0;line-height:0;display:inline-flex;align-items:center;">${TRASH_SVG}</button>
+          <button onclick="deleteMitreTech('${jsq(tid)}',event)" title="Quitar del módulo" style="background:none;border:none;color:var(--red);cursor:pointer;padding:0;line-height:0;display:inline-flex;align-items:center;">${TRASH_SVG}</button>
         </div>
         <div style="font-size:11px;color:var(--text1);font-weight:500;">${esc(t.technique_name||'')}</div>
         ${t.context_snippet?`<div style="font-size:10px;color:var(--text3);margin-top:4px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;" title="${esc(t.context_snippet)}">${esc(t.context_snippet)}</div>`:''}
         <div style="margin-top:5px;display:flex;align-items:center;gap:8px;">${srcBadge}
-          <a href="${turl}" target="_blank" style="font-size:9px;color:var(--cyan);text-decoration:none;">ℹ️ más info</a></div>
+          <a href="${safeUrl(turl)}" target="_blank" rel="noopener noreferrer" style="font-size:9px;color:var(--cyan);text-decoration:none;">ℹ️ más info</a></div>
       </div>`;
     }
     html+=`<details class="mitre-acc" open style="margin-bottom:12px;">
@@ -4359,7 +4818,7 @@ function renderMitreRefResults(results){
     const turl='https://attack.mitre.org/techniques/'+t.id.replace('.','/');
     return `<div class="enum-cmd-card" style="margin-bottom:6px;">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <a href="${turl}" target="_blank" style="font-size:11px;font-family:var(--mono);color:${col};background:${col}22;padding:1px 6px;border-radius:4px;text-decoration:none;">${esc(t.id)}</a>
+        <a href="${safeUrl(turl)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;font-family:var(--mono);color:${col};background:${col}22;padding:1px 6px;border-radius:4px;text-decoration:none;">${esc(t.id)}</a>
         <span style="font-size:12px;color:var(--text1);font-weight:600;">${esc(t.name)}</span>
         ${(t.tactics||[]).map(tc=>`<span style="font-size:9px;color:var(--text3);border:1px solid var(--border);border-radius:8px;padding:1px 6px;">${esc(tc)}</span>`).join('')}
         <div style="flex:1"></div>
@@ -4623,7 +5082,7 @@ function renderAudit(){
         <div class="audit-checkbox">${done?'✓':''}</div>
         <div class="audit-item-body">
           <div class="audit-item-text">${esc(item.text)}</div>
-          ${hasCmds?`<div class="audit-item-cmds" id="cmds-${item.id}">${item.cmds.map(c=>`<div class="audit-cmd" onclick="copyAuditCmd(event,'${esc(c)}')">${esc(c)}</div>`).join('')}</div>`:''}
+          ${hasCmds?`<div class="audit-item-cmds" id="cmds-${item.id}">${item.cmds.map(c=>`<div class="audit-cmd" onclick="copyAuditCmd(event,'${jsq(c)}')">${esc(c)}</div>`).join('')}</div>`:''}
         </div>
         <span class="audit-sev ${sevClass}">${item.sev}</span>
         ${hasCmds?`<span style="font-size:11px;color:var(--text3);margin-left:4px;cursor:pointer" onclick="event.stopPropagation();toggleCmds('${item.id}')">⌘</span>`:''}
@@ -4778,7 +5237,7 @@ function printReport(){
     .replace(/^- (.+)$/gm,'<li>$1</li>')
     .replace(/\n\n/g,'<br><br>');
   const win=window.open('','_blank');
-  win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
     <title>Informe Ejecutivo</title>
     <style>body{font-family:Arial,sans-serif;max-width:800px;margin:40px auto;line-height:1.6;color:#222;}
     h1,h2,h3{color:#1a1a2e;}li{margin:4px 0;}@media print{body{margin:20px;}}</style>
@@ -4963,13 +5422,13 @@ function renderForensicResult(hash, data){
           <span style="color:${t.verdict==='malicious'?'var(--red)':'var(--text2)'};font-weight:600">${esc(t.verdict||'?')}</span>
           <span style="color:var(--text2)">${esc(t.threat_name||t.name||'')}</span>
           <span style="color:var(--text3);font-size:10px">${esc(t.date)}</span>
-          ${t.url?`<a href="${esc(t.url)}" target="_blank" style="font-size:10px;color:var(--blue)">Ver →</a>`:''}
+          ${t.url?`<a href="${safeUrl(t.url)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;color:var(--blue)">Ver →</a>`:''}
         </div>
         ${t.mitre?.length?`<div style="margin-top:4px;font-size:10px;color:var(--text3)">MITRE: ${t.mitre.map(m=>`<code>${esc(m)}</code>`).join(' ')}</div>`:''}
       </div>`).join('')}
     </div>`;
   } else if(anyrun.link){
-    html+=`<div style="font-size:11px;color:var(--text3);padding:6px;margin-bottom:10px;">Any.run: <a href="${esc(anyrun.link)}" target="_blank" style="color:var(--blue)">Buscar en Any.run →</a>${anyrun.note?' — '+esc(anyrun.note):''}</div>`;
+    html+=`<div style="font-size:11px;color:var(--text3);padding:6px;margin-bottom:10px;">Any.run: <a href="${safeUrl(anyrun.link)}" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">Buscar en Any.run →</a>${anyrun.note?' — '+esc(anyrun.note):''}</div>`;
   }
 
   body.innerHTML=html;
@@ -5087,7 +5546,7 @@ async function deleteForensicNote(id, ev){
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
 function esc(s){
   if(s===null||s===undefined) return '';
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 // JSON string safe to embed inside a single-quoted HTML attribute (onclick='...').
@@ -5096,8 +5555,48 @@ function esc(s){
 function jarg(x){
   return JSON.stringify(x).replace(/&/g,'&amp;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
+// String for a JS single-quoted literal inside a double-quoted HTML attribute
+// (onclick="f('${jsq(x)}')"). The browser decodes HTML entities BEFORE running
+// the JS, so esc() alone is not enough there: escape for JS first, then for HTML.
+function jsq(x){
+  if(x===null||x===undefined) return '';
+  const js=String(x).replace(/\\/g,'\\\\').replace(/'/g,"\\'")
+    .replace(/\r/g,'\\r').replace(/\n/g,'\\n').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+  return esc(js);
+}
+
+// URL safe for an href: only http(s), blob: and same-origin relative paths.
+// Anything else (javascript:, data:, vbscript:, //host...) becomes '#'. Returns it escaped.
+function safeUrl(u){
+  if(u===null||u===undefined) return '#';
+  const t=String(u).trim();
+  if(/^(https?:|blob:)/i.test(t) || (/^\/(?!\/)/.test(t))) return esc(t);
+  return '#';
+}
 
 function tick(){document.getElementById('statusTime').textContent=new Date().toLocaleTimeString('es-ES');}
+
+// ─── LINK GUARD (S14/S22) ────────────────────────────────────────────────────
+// Any <a> inserted in the page: neutralise non-http(s) hrefs and force
+// rel=noopener on target=_blank. Covers links rendered by code that skips safeUrl().
+function _guardLink(a){
+  const h=a.getAttribute('href');
+  if(h && !/^(https?:|blob:|#|\/(?!\/)|mailto:)/i.test(h.trim())) a.setAttribute('href','#');
+  if(a.getAttribute('target')==='_blank'){
+    const rel=(a.getAttribute('rel')||'').split(/\s+/);
+    if(!rel.includes('noopener')) a.setAttribute('rel',(rel.join(' ')+' noopener noreferrer').trim());
+  }
+}
+function _guardLinks(root){
+  if(root.nodeType!==1) return;
+  if(root.tagName==='A') _guardLink(root);
+  root.querySelectorAll('a').forEach(_guardLink);
+}
+new MutationObserver(ms=>ms.forEach(m=>{
+  if(m.type==='attributes'){ if(m.target.tagName==='A') _guardLink(m.target); }
+  else m.addedNodes.forEach(_guardLinks);
+})).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['href','target'],attributeOldValue:false});
+document.addEventListener('DOMContentLoaded',()=>_guardLinks(document.body));
 
 // ─── INIT ─────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded',()=>{
@@ -5600,7 +6099,7 @@ function renderWebVulnList(restore){
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px;">
     <span style="font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--text3);font-family:var(--mono);">Arsenal</span>
-    <a href="https://www.revshells.com/" target="_blank" class="wv-arsenal-btn" style="text-decoration:none;">🔌 Reverse shells ↗</a>
+    <a href="https://www.revshells.com/" target="_blank" rel="noopener noreferrer" class="wv-arsenal-btn" style="text-decoration:none;">🔌 Reverse shells ↗</a>
     <button class="wv-arsenal-btn" onclick="openWebshellModal()">🕸 Webshells</button>
     <button class="wv-arsenal-btn" onclick="openShellStabModal()">🐚 Estabilizar shell</button>
     <button class="wv-arsenal-btn" onclick="openDictModal()">📚 Diccionarios / polyglots</button>
@@ -5781,7 +6280,7 @@ function renderSqliGen(){
     body=`<div class="enum-note-info" style="margin-bottom:8px;">¿Cómo te vuelve el dato? Elige el tipo y el flujo se adapta. <b>UNION</b> y <b>error-based</b> son in-band; <b>booleano</b> y <b>tiempo</b> son blind.</div>`
       + Object.entries(SQLI_TYPES).map(([id,t])=>`<button onclick="setSqliType('${id}')" style="display:block;width:100%;text-align:left;margin-bottom:6px;padding:9px 12px;border-radius:6px;border:1px solid ${_sqliType===id?'var(--cyan)':'var(--border2)'};background:var(--bg3);color:var(--text);cursor:pointer;">
         <span style="font-family:var(--mono);font-size:12px;font-weight:700;color:var(--cyan);">${t.label}</span>
-        <span style="font-size:9px;color:var(--text3);border:1px solid var(--border);border-radius:8px;padding:1px 6px;margin-left:6px;">${t.tag}</span>
+        <span style="font-size:9px;color:var(--text3);border:1px solid var(--border);border-radius:8px;padding:1px 6px;margin-left:6px;">${esc(t.tag)}</span>
         <div style="font-size:11px;color:var(--text3);margin-top:2px;">${t.hint}</div></button>`).join('');
   } else if(_sqliPhase===3){
     body=_sqliType==='union'
@@ -6089,7 +6588,7 @@ async function searchExploitDB(){
     }
     out.innerHTML='<div style="font-size:10px;color:var(--text3);font-family:var(--mono);margin-bottom:6px;">'+data.count+' resultado(s) en Exploit-DB:</div>'+
       data.exploits.map(e=>`<div class="enum-cmd-card" style="margin-bottom:6px;">
-        <a href="${esc(e.url)}" target="_blank" style="color:var(--cyan);font-size:12px;text-decoration:none;">${esc(e.title)} ↗</a>
+        <a href="${safeUrl(e.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);font-size:12px;text-decoration:none;">${esc(e.title)} ↗</a>
         <div class="enum-meta" style="margin-top:4px;">${e.type?`<span>${esc(e.type)}</span>`:''}${e.platform?`<span>${esc(e.platform)}</span>`:''}${e.date?`<span>${esc(e.date)}</span>`:''}${e.cve?`<span class="auth-tag auth-req">${esc(e.cve)}</span>`:''}${e.verified?'<span class="noise-tag noise-low">✓ verificado</span>':''}</div>
         ${e.cve?`<button class="enum-save-btn" style="margin-top:6px;" onclick='saveCveFromEnum(${jarg(e.cve)},this)' title="Guardar ${esc(e.cve)} en la KB de CVEs">💾 Guardar CVE</button>`:''}
       </div>`).join('');
@@ -6164,6 +6663,194 @@ function buildNmapCmd(){
   cmd2el.style.color='var(--orange)';
   copyBtn.disabled=false;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Frontend v2 — navegación móvil + accesibilidad (Xelu). Autocontenido: no
+   modifica funciones existentes, solo añade comportamiento al cargar.
+   ═══════════════════════════════════════════════════════════════════════════ */
+function toggleSidebar(){
+  const open=document.body.classList.toggle('sb-open');
+  const h=document.querySelector('.hamburger');
+  if(h) h.setAttribute('aria-expanded', open?'true':'false');
+}
+function closeSidebar(){
+  document.body.classList.remove('sb-open');
+  const h=document.querySelector('.hamburger');
+  if(h) h.setAttribute('aria-expanded','false');
+}
+(function _frontendV2(){
+  const MOBILE=()=>window.matchMedia('(max-width:768px)').matches;
+  function init(){
+    // En móvil el chat arranca cerrado para no tapar la pantalla al abrir la app
+    if(window.matchMedia('(max-width:1100px)').matches){
+      const cp=document.getElementById('chatPanel');
+      if(cp) cp.classList.add('collapsed');
+      document.getElementById('chatToggle')?.classList.remove('active');
+    }
+    // Al elegir pestaña o algo del cajón, cerrarlo (solo en móvil)
+    document.querySelector('.tabs')?.addEventListener('click',()=>{ if(MOBILE()) closeSidebar(); });
+    document.getElementById('sidebar')?.addEventListener('click',e=>{
+      if(MOBILE() && e.target.closest('.cat-row,.note-row,.tool-row')) closeSidebar();
+    });
+    // Cerrar cajón/overlays con Escape
+    document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeSidebar(); });
+    // Pestañas accesibles por teclado (son <div onclick>): foco + Enter/Espacio
+    document.querySelectorAll('.tabs .tab,.enum-subtabs .enum-stab').forEach(t=>{
+      if(!t.hasAttribute('tabindex')) t.setAttribute('tabindex','0');
+      t.setAttribute('role','tab');
+      t.addEventListener('keydown',e=>{
+        if(e.key==='Enter'||e.key===' '){ e.preventDefault(); t.click(); }
+      });
+    });
+    // aria-label automático en botones solo-icono que ya tienen title
+    document.querySelectorAll('button[title]:not([aria-label])').forEach(b=>{
+      if(!b.textContent.trim() || b.textContent.trim().length<=3) b.setAttribute('aria-label',b.getAttribute('title'));
+    });
+    // Chat: el textarea crece con el contenido
+    const ci=document.getElementById('chatInput');
+    if(ci) ci.addEventListener('input',()=>{ if(typeof _chatAutoGrow==='function') _chatAutoGrow(ci); });
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init);
+  else init();
+})();
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Pase móvil y accesibilidad (01/12, Xelu). Completa Frontend v2 sin tocarlo:
+   teclado y nombres accesibles también en lo que se pinta después, selector
+   plegable de OSINT en móvil, pestaña activa anunciada y centrada.
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function pasePMovil(){
+  const MQ_MOVIL=window.matchMedia('(max-width:768px)');
+  const $=s=>document.querySelector(s);
+
+  // ── Pestañas: aria-selected + roving tabindex + activa centrada en móvil ──
+  function sincronizarPestanas(){
+    document.querySelectorAll('.tabs .tab').forEach(t=>{
+      const on=t.classList.contains('active');
+      t.setAttribute('aria-selected',String(on));
+      t.tabIndex=on?0:-1;
+    });
+  }
+  function prepararPestanas(){
+    const tabs=$('.tabs'); if(!tabs) return;
+    tabs.setAttribute('role','tablist'); tabs.setAttribute('aria-label','Módulos');
+    tabs.querySelectorAll('.tab').forEach(t=>{
+      const p=document.getElementById(t.id.replace(/^tab-/,'panel-'));
+      t.setAttribute('aria-controls',p?p.id:'');
+      if(p){ p.setAttribute('role','tabpanel'); p.setAttribute('aria-labelledby',t.id); }
+    });
+    tabs.addEventListener('keydown',e=>{
+      const lista=[...tabs.querySelectorAll('.tab')], i=lista.indexOf(document.activeElement); if(i<0) return;
+      let j=null;
+      if(e.key==='ArrowRight') j=(i+1)%lista.length; else if(e.key==='ArrowLeft') j=(i-1+lista.length)%lista.length;
+      else if(e.key==='Home') j=0; else if(e.key==='End') j=lista.length-1;
+      if(j!==null){ e.preventDefault(); lista[j].focus(); lista[j].scrollIntoView({block:'nearest',inline:'nearest'}); }
+    });
+    sincronizarPestanas();
+  }
+  const _switchTabBase=window.switchTab;
+  window.switchTab=function(name){
+    _switchTabBase(name);
+    sincronizarPestanas();
+    if(MQ_MOVIL.matches) document.getElementById('tab-'+name)?.scrollIntoView({block:'nearest',inline:'center'});
+  };
+
+  // ── Cualquier [onclick] no nativo: foco + Enter/Espacio; nombres accesibles ──
+  const NATIVOS=new Set(['BUTTON','A','INPUT','SELECT','TEXTAREA','SUMMARY','LABEL','OPTION']);
+  const NOMBRES={btnDel:'Borrar nota',noteCat:'Categoría de la nota',docInput:'Subir documento',
+    toolCatFilter:'Filtrar herramientas por categoría',cmdFilter:'Filtrar comandos por herramienta',
+    nmapSpeed:'Velocidad del escaneo nmap',forensicFile:'Fichero para análisis forense',modalFile:'Fichero a subir',
+    atCat:'Categoría de la herramienta',atType:'Tipo de herramienta',sqliField:'Campo vulnerable',
+    sqliGoal:'Objetivo de la inyección',rsType:'Tipo de reverse shell',sqliDbms:'Motor de base de datos'};
+  const SIMBOLOS={'✕':'Cerrar','×':'Cerrar','⎘':'Copiar','📋':'Copiar','🗑':'Borrar','↻':'Recargar','↺':'Reiniciar'};
+  function hacerOperable(el){
+    // El fondo oscuro del cajón cierra con click, pero no debe recibir foco.
+    if(NATIVOS.has(el.tagName) || el.classList.contains('mobile-backdrop')) return;
+    if(!el.hasAttribute('tabindex')) el.tabIndex=0;
+    if(!el.hasAttribute('role')) el.setAttribute('role','button');
+  }
+  function nombrarBoton(el){
+    if(el.hasAttribute('aria-label')) return;
+    if(NOMBRES[el.id]){ el.setAttribute('aria-label',NOMBRES[el.id]); return; }
+    if((el.textContent||'').replace(/[^\p{L}\p{N}]/gu,'').length>=2) return;
+    if(el.title){ el.setAttribute('aria-label',el.title); return; }
+    const sim=(el.textContent||'').trim().charAt(0);
+    if(el.classList.contains('settings-eye')) el.setAttribute('aria-label','Mostrar u ocultar la clave');
+    else if(el.classList.contains('enum-copy-btn')) el.setAttribute('aria-label','Copiar comando');
+    else if(el.closest('.osint-query-bar')) el.setAttribute('aria-label','Limpiar resultado');
+    else if(el.closest('.graph-info-panel')) el.setAttribute('aria-label','Cerrar panel de información');
+    else if(el.classList.contains('hamburger')) el.setAttribute('aria-label','Abrir o cerrar el menú');
+    else if(/toggleCmds/.test(el.getAttribute('onclick')||'')) el.setAttribute('aria-label','Mostrar u ocultar comandos');
+    else if(SIMBOLOS[sim]) el.setAttribute('aria-label',SIMBOLOS[sim]);
+  }
+  function nombrarCampo(c){
+    if(c.type==='hidden'||c.hasAttribute('aria-label')||c.hasAttribute('aria-labelledby')||c.closest('label')) return;
+    if(NOMBRES[c.id]){ c.setAttribute('aria-label',NOMBRES[c.id]); return; }
+    if(c.id && document.querySelector(`label[for="${CSS.escape(c.id)}"]`)) return;
+    // El placeholder desaparece al escribir: se copia para que el lector lo siga nombrando.
+    const n=c.placeholder||c.title; if(n) c.setAttribute('aria-label',n.replace(/\.\.\.$|…$/,'').trim());
+  }
+  function repasar(root){
+    if(root.nodeType!==1) return;
+    const sel=(q)=>[...(root.matches(q)?[root]:[]),...root.querySelectorAll(q)];
+    sel('[onclick]').forEach(hacerOperable);
+    sel('button,[role=button]').forEach(nombrarBoton);
+    sel('input,textarea,select').forEach(nombrarCampo);
+  }
+  document.addEventListener('keydown',e=>{
+    if(e.defaultPrevented || (e.key!=='Enter' && e.key!==' ')) return;   // las pestañas ya lo gestionan
+    const t=e.target;
+    if(!(t instanceof Element) || NATIVOS.has(t.tagName) || t.isContentEditable) return;
+    if(t.hasAttribute('onclick') || t.getAttribute('role')==='button'){ e.preventDefault(); t.click(); }
+  });
+  // setTimeout y no requestAnimationFrame: rAF no corre en pestañas ocultas.
+  let pend=new Set(), tmr=0;
+  new MutationObserver(ms=>{
+    ms.forEach(m=>m.addedNodes.forEach(n=>{ if(n.nodeType===1) pend.add(n); }));
+    if(!tmr) tmr=setTimeout(()=>{ tmr=0; const lote=[...pend]; pend.clear(); lote.forEach(repasar); },0);
+  }).observe(document.body,{childList:true,subtree:true});
+
+  // ── OSINT en móvil: selector plegable de herramienta ─────────────────────
+  function prepararOsint(){
+    const sb=$('.osint-tools-sidebar'); if(!sb || sb.querySelector('.osint-picker')) return;
+    sb.id=sb.id||'osintToolsList';
+    const t=document.createElement('button');
+    t.type='button'; t.className='osint-picker';
+    t.setAttribute('aria-expanded','false'); t.setAttribute('aria-controls',sb.id);
+    const pintar=()=>{
+      const a=sb.querySelector('.osint-tool-btn.active'), n=a?a.textContent.trim():'—';
+      t.innerHTML=`<span class="op-lbl">Herramienta</span><span class="op-cur">${esc(n)}</span><span class="op-chev" aria-hidden="true">▾</span>`;
+      t.setAttribute('aria-label','Herramienta OSINT: '+n+'. Cambiar');
+    };
+    const abrir=o=>{ sb.classList.toggle('open',o); t.setAttribute('aria-expanded',String(o)); };
+    t.addEventListener('click',()=>abrir(!sb.classList.contains('open')));
+    // El onclick inline del botón (selectOsintTool) corre antes que este listener.
+    sb.addEventListener('click',e=>{ if(e.target.closest('.osint-tool-btn')){ pintar(); abrir(false); if(MQ_MOVIL.matches) $('#osintQuery')?.focus(); } });
+    sb.prepend(t); pintar();
+    const q=$('#osintQuery');   // OSINT_PLACEHOLDERS es un const global: no cuelga de window
+    if(q && !q.placeholder && typeof OSINT_PLACEHOLDERS!=='undefined') q.placeholder=OSINT_PLACEHOLDERS[S.osintTool||'whois']||'';
+  }
+
+  // Placeholders largos: en móvil se truncan; versión corta y se restaura al ensanchar.
+  const CORTOS={edVideoUrl:'URL de YouTube o Vimeo'};
+  function ajustarPlaceholders(){
+    for(const [id,corto] of Object.entries(CORTOS)){
+      const el=document.getElementById(id); if(!el) continue;
+      if(el.dataset.phLargo===undefined) el.dataset.phLargo=el.placeholder;
+      el.placeholder=MQ_MOVIL.matches?corto:el.dataset.phLargo;
+      el.removeAttribute('aria-label'); nombrarCampo(el);
+    }
+  }
+
+  function iniciar(){
+    prepararPestanas();
+    prepararOsint();
+    ajustarPlaceholders();
+    MQ_MOVIL.addEventListener('change',ajustarPlaceholders);
+    repasar(document.body);
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',iniciar); else iniciar();
+})();
 </script>
 </body>
 </html>

@@ -89,7 +89,7 @@ def _relacionadas_de_nota(nota: Note) -> list[str]:
     return rel
 
 
-def _sync_nota(db: Session, nota_id: int, resultado: dict) -> None:
+def _sync_nota(db: Session, nota_id: int, resultado: dict, index=None) -> None:
     nota = db.get(Note, nota_id)
     if nota is None:
         return
@@ -106,10 +106,10 @@ def _sync_nota(db: Session, nota_id: int, resultado: dict) -> None:
         "fecha_actualizacion": nota.updated_at or nota.created_at,
     }
     base, body = vl.build_nota(fields, _relacionadas_de_nota(nota))
-    _escribir(resultado, "nota", f"nota-{nota.id}", base, body)
+    _escribir(resultado, "nota", f"nota-{nota.id}", base, body, index)
 
 
-def _sync_herramientas(db: Session, ids: list[int], resultado: dict) -> None:
+def _sync_herramientas(db: Session, ids: list[int], resultado: dict, index=None) -> None:
     for tid in ids:
         tool = db.get(Tool, tid)
         if tool is None:
@@ -126,10 +126,10 @@ def _sync_herramientas(db: Session, ids: list[int], resultado: dict) -> None:
             "fecha_actualizacion": tool.updated_at or tool.created_at,
         }
         base, body = vl.build_herramienta(fields, related)
-        _escribir(resultado, "herramienta", f"herramienta-{tool.id}", base, body)
+        _escribir(resultado, "herramienta", f"herramienta-{tool.id}", base, body, index)
 
 
-def _sync_comandos(db: Session, ids: list[int], resultado: dict) -> None:
+def _sync_comandos(db: Session, ids: list[int], resultado: dict, index=None) -> None:
     for cid in ids:
         cmd = db.get(Command, cid)
         if cmd is None:
@@ -155,10 +155,10 @@ def _sync_comandos(db: Session, ids: list[int], resultado: dict) -> None:
             "fecha_actualizacion": cmd.created_at,
         }
         base, body = vl.build_comando(fields, related)
-        _escribir(resultado, "comando", f"comando-{cmd.id}", base, body)
+        _escribir(resultado, "comando", f"comando-{cmd.id}", base, body, index)
 
 
-def _sync_cves(db: Session, ids: list[str], resultado: dict) -> None:
+def _sync_cves(db: Session, ids: list[str], resultado: dict, index=None) -> None:
     for cve_id in ids:
         cve = db.execute(select(CVE).where(CVE.cve_id == cve_id)).scalars().first()
         if cve is None:
@@ -179,10 +179,10 @@ def _sync_cves(db: Session, ids: list[str], resultado: dict) -> None:
             "fecha_actualizacion": cve.created_at,
         }
         base, body = vl.build_cve(fields, related)
-        _escribir(resultado, "cve", f"cve-{cve.cve_id}", base, body)
+        _escribir(resultado, "cve", f"cve-{cve.cve_id}", base, body, index)
 
 
-def _sync_mitre(db: Session, ids: list[str], resultado: dict) -> None:
+def _sync_mitre(db: Session, ids: list[str], resultado: dict, index=None) -> None:
     for tecnica_id in ids:
         filas = db.execute(
             select(MitreTechnique).where(MitreTechnique.technique_id == tecnica_id)
@@ -209,11 +209,12 @@ def _sync_mitre(db: Session, ids: list[str], resultado: dict) -> None:
             "fecha_actualizacion": None,
         }
         base, body = vl.build_tecnica_mitre(fields, related)
-        _escribir(resultado, "tecnica-mitre", f"tecnica-mitre-{tecnica_id}", base, body)
+        _escribir(resultado, "tecnica-mitre", f"tecnica-mitre-{tecnica_id}", base, body, index)
 
 
-def _escribir(resultado: dict, tipo: str, entity_id: str, base: str, body: str) -> None:
-    relativa, accion, borrada = vl.write_synced(VAULT_DIR, tipo, entity_id, base, body)
+def _escribir(resultado: dict, tipo: str, entity_id: str, base: str, body: str,
+              index: "vl.VaultIndex | None" = None) -> None:
+    relativa, accion, borrada = vl.write_synced(VAULT_DIR, tipo, entity_id, base, body, index=index)
     if accion == "creada":
         resultado["notas_creadas"].append(relativa)
     else:
@@ -237,12 +238,15 @@ def _procesar(datos: IdsSync) -> dict:
     resultado: dict = {"notas_creadas": [], "notas_actualizadas": [], "notas_borradas": []}
     db = SessionLocal()
     try:
+        # Un solo escaneo del vault para toda la pasada (antes se re-escaneaba
+        # la carpeta por cada entidad → ~1,2 s por guardado en vaults grandes).
+        index = vl.build_index(VAULT_DIR)
         if datos.nota_id is not None:
-            _sync_nota(db, datos.nota_id, resultado)
-        _sync_herramientas(db, datos.herramientas_ids, resultado)
-        _sync_comandos(db, datos.comandos_ids, resultado)
-        _sync_cves(db, datos.cves_ids, resultado)
-        _sync_mitre(db, datos.mitre_ids, resultado)
+            _sync_nota(db, datos.nota_id, resultado, index)
+        _sync_herramientas(db, datos.herramientas_ids, resultado, index)
+        _sync_comandos(db, datos.comandos_ids, resultado, index)
+        _sync_cves(db, datos.cves_ids, resultado, index)
+        _sync_mitre(db, datos.mitre_ids, resultado, index)
     except Exception:
         # No se toca la BBDD en ningun momento (solo lectura): el vault puede
         # haber quedado con una escritura parcial, pero eso no arriesga los

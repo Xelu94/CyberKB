@@ -39,7 +39,13 @@ from pathlib import Path
 # para importar los agentes, aplicado al revés: un script de la app importando
 # algo del repo de agentes).
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT.parent / "Agentes-CyberKB" / "Editor" / "Obsi"))
+# Hoy Agentes-CyberKB vive dentro del repo de la app; antes era un repo hermano.
+# Se aceptan las dos ubicaciones (la de dentro primero).
+for _base in (PROJECT_ROOT, PROJECT_ROOT.parent):
+    _obsi = _base / "Agentes-CyberKB" / "Editor" / "Obsi"
+    if (_obsi / "vault_lib.py").is_file():
+        sys.path.insert(0, str(_obsi))
+        break
 import vault_lib as vl  # noqa: E402
 
 DEFAULT_DB = PROJECT_ROOT / "data" / "cyberkb.db"
@@ -109,6 +115,10 @@ def main():
 
     counts = {"nota": 0, "comando": 0, "cve": 0, "herramienta": 0, "tecnica-mitre": 0}
 
+    # Un solo escaneo del vault para toda la migracion (ver vault_lib.VaultIndex):
+    # sin el, cada escritura re-escanea la carpeta del tipo -> O(ficheros x filas).
+    index = vl.build_index(vault)
+
     # ── NOTAS ─────────────────────────────────────────────────────────────────────
     for n in notes:
         nid = n["id"]
@@ -130,7 +140,7 @@ def main():
             "fecha_actualizacion": n["updated_at"] or n["created_at"],
         }
         base, body = vl.build_nota(fields, rel)
-        vl.write_synced(vault, "nota", f"nota-{nid}", base, body)
+        vl.write_synced(vault, "nota", f"nota-{nid}", base, body, index=index)
         counts["nota"] += 1
 
     # ── COMANDOS ──────────────────────────────────────────────────────────────────
@@ -155,7 +165,7 @@ def main():
             "fecha_actualizacion": c["created_at"],
         }
         base, body = vl.build_comando(fields, rel)
-        vl.write_synced(vault, "comando", f"comando-{cid}", base, body)
+        vl.write_synced(vault, "comando", f"comando-{cid}", base, body, index=index)
         counts["comando"] += 1
 
     # ── CVEs ──────────────────────────────────────────────────────────────────────
@@ -174,7 +184,7 @@ def main():
             "fecha_actualizacion": c["created_at"],
         }
         base, body = vl.build_cve(fields, rel)
-        vl.write_synced(vault, "cve", f"cve-{c['cve_id']}", base, body)
+        vl.write_synced(vault, "cve", f"cve-{c['cve_id']}", base, body, index=index)
         counts["cve"] += 1
 
     # ── HERRAMIENTAS ──────────────────────────────────────────────────────────────
@@ -193,7 +203,7 @@ def main():
             "fecha_actualizacion": t["updated_at"] or t["created_at"],
         }
         base, body = vl.build_herramienta(fields, rel)
-        vl.write_synced(vault, "herramienta", f"herramienta-{tid}", base, body)
+        vl.write_synced(vault, "herramienta", f"herramienta-{tid}", base, body, index=index)
         counts["herramienta"] += 1
 
     # ── TÉCNICAS MITRE ────────────────────────────────────────────────────────────
@@ -208,7 +218,7 @@ def main():
             "fecha_actualizacion": None,  # las tecnicas no tienen fecha propia en la BBDD
         }
         base, body = vl.build_tecnica_mitre(fields, rel)
-        vl.write_synced(vault, "tecnica-mitre", f"tecnica-mitre-{tid}", base, body)
+        vl.write_synced(vault, "tecnica-mitre", f"tecnica-mitre-{tid}", base, body, index=index)
         counts["tecnica-mitre"] += 1
 
     con.close()
