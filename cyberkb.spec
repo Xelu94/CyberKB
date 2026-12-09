@@ -32,7 +32,10 @@ for _root, _dirs, _files in os.walk('layers'):
             datas.append((os.path.join(_root, _f), _root))
 
 # ── Cadena de agentes (código + config.json + prompt.md) ───────────────────────
-_SKIP_DIRS = {'__pycache__', 'videos', 'resumenes', 'agrupaciones'}
+# evals/: pruebas de los agentes (Escritor, Agrupador), no se usan en la app.
+# Esto ya recoge presupuesto.py/.json, procesados.py y lotes.py, que viven en
+# Editor/ y los agentes importan desde ahí.
+_SKIP_DIRS = {'__pycache__', 'videos', 'resumenes', 'agrupaciones', 'evals'}
 for _root, _dirs, _files in os.walk(os.path.join('Agentes-CyberKB', 'Editor')):
     _dirs[:] = [d for d in _dirs if d not in _SKIP_DIRS]
     for _f in _files:
@@ -77,7 +80,15 @@ hiddenimports = [
     # HTTP / util
     'httpx', 'httpcore', 'certifi', 'aiofiles',
     'multipart', 'python_multipart', 'dotenv',
+    # Stdlib que solo usan los agentes (PyInstaller no analiza sus .py)
+    'xml.sax.saxutils', 'ipaddress', 'unicodedata', 'subprocess',
 ]
+# yt_dlp y reportlab cargan submódulos de forma dinámica.
+try:
+    from PyInstaller.utils.hooks import collect_submodules
+    hiddenimports += collect_submodules('yt_dlp') + collect_submodules('reportlab')
+except Exception:
+    pass
 
 a = Analysis(
     ['main.py'],

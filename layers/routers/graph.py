@@ -74,25 +74,51 @@ def extract_note_entities(note_id: int, db: Session = Depends(get_db)):
     return {"agrupador": resultado, "extracted": len(resultado.get("entities", []))}
 
 
+_TABLAS_GRAFO = (GraphEntity.__table__, EntityRelation.__table__, entity_note_map)
+
+
+def _vaciar_grafo(db: Session) -> None:
+    for tabla in reversed(_TABLAS_GRAFO):
+        db.execute(tabla.delete())
+    db.commit()
+
+
 @router.post("/api/graph/reindex-all")
 def reindex_all_entities(db: Session = Depends(get_db)):
-    """Reanaliza todas las notas a traves del Agrupador y reconstruye el grafo."""
-    from sqlalchemy import text
-    # Wipe existing graph data
-    db.execute(text("DELETE FROM entity_note_map"))
-    db.execute(text("DELETE FROM entity_relations"))
-    db.execute(text("DELETE FROM graph_entities"))
-    db.commit()
+    """Reanaliza todas las notas a traves del Agrupador y reconstruye el grafo.
+
+    Todo o nada: si una nota falla, se restaura el grafo tal como estaba (las
+    herramientas/comandos/CVEs que ya hubiera actualizado BBDD no se deshacen)."""
+    import os
+    from sqlalchemy import select
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        raise HTTPException(400, "Falta ANTHROPIC_API_KEY: configúrala en Ajustes antes de reindexar.")
+
+    copia = {t: [dict(r._mapping) for r in db.execute(select(t))] for t in _TABLAS_GRAFO}
+    _vaciar_grafo(db)
 
     notes = db.query(Note).all()
     total_entities = 0
-    errors = 0
     for n in notes:
+        titulo = n.title
         try:
             resultado = _reanalizar_con_agrupador(n, db)
-            total_entities += len(resultado.get("entities", []))
+            # Sin bbdd_entregado el Agrupador respondio pero no se guardo nada.
+            fallo = None if resultado.get("bbdd_entregado") else "la base de datos no confirmó el guardado"
         except Exception as e:
-            errors += 1
-            print(f"[reindex] Note {n.id} failed: {e}")
+            fallo = getattr(e, "detail", None) or str(e) or type(e).__name__
+        if fallo:
+            _vaciar_grafo(db)
+            for tabla in _TABLAS_GRAFO:
+                if copia[tabla]:
+                    db.execute(tabla.insert(), copia[tabla])
+            db.commit()
+            print(f"[reindex] Nota {n.id} fallo ({fallo}); grafo restaurado")
+            raise HTTPException(
+                502,
+                f"Reindexado cancelado en la nota «{titulo}»: {fallo}. "
+                "El grafo se ha restaurado tal como estaba.",
+            )
+        total_entities += len(resultado.get("entities", []))
 
-    return {"notes_processed": len(notes), "entities_extracted": total_entities, "errors": errors}
+    return {"notes_processed": len(notes), "entities_extracted": total_entities, "errors": 0}

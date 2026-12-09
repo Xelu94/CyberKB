@@ -90,7 +90,9 @@ async def forensic_analyze(hash: str, db: Session = Depends(get_db)):
         anyrun_data = await osint.anyrun_lookup(hash_str)
 
     # ── Step 4: AI synthesis ──────────────────────────────────────────────────
-    note_data = ai.generate_forensic_note(hash_str, vt_data, mb_data, anyrun_data)
+    # En un hilo: la llamada a Claude es síncrona y, dentro de un endpoint async,
+    # congelaría todo el servidor (progreso, otras pestañas) mientras responde.
+    note_data = await asyncio.to_thread(ai.generate_forensic_note, hash_str, vt_data, mb_data, anyrun_data)
 
     # ── Step 5: Persist note ──────────────────────────────────────────────────
     from datetime import date as _date

@@ -63,6 +63,9 @@ class Agrupacion(BaseModel):
     id_resumen: str
     titulo: str
     resumen: str
+    # Texto completo de origen (V1): si llega, es el cuerpo de la nota
+    # (content) y el resumen queda en summary.
+    texto_original: str | None = None
     category: str = "teoria"
     subcategory: str | None = None
     tags: list[str] = []
@@ -124,7 +127,7 @@ def _nota(db: Session, datos: Agrupacion) -> Note:
     if fila is None:
         fila = Note(
             title=titulo,
-            content=datos.resumen,
+            content=datos.texto_original or datos.resumen,
             category=_texto(datos.category, LONGITUDES["note_category"]) or "teoria",
             subcategory=_texto(datos.subcategory, LONGITUDES["note_subcategory"]) or None,
             summary=datos.resumen,
@@ -133,7 +136,7 @@ def _nota(db: Session, datos: Agrupacion) -> Note:
         )
         db.add(fila)
     else:
-        _fusionar(fila, "content", datos.resumen)
+        _fusionar(fila, "content", datos.texto_original or datos.resumen)
         _fusionar(fila, "summary", datos.resumen)
         # Un reanalisis (extract/reindex-all/forense) no debe pisar la
         # categoria/tags de una nota que ya existia -- pudo haberse curado a

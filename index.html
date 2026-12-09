@@ -86,8 +86,6 @@ a{color:var(--blue);text-decoration:none;}a:hover{text-decoration:underline;}
    cursor de texto, no la manita de .sel (que es para los <select>). */
 input.sel{cursor:text;}
 .sel:focus{border-color:var(--green);}
-.tags-in{background:var(--bg3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r);padding:4px 8px;font-size:11px;outline:none;font-family:var(--mono);width:140px;}
-.tags-in:focus{border-color:var(--cyan);}
 .btn-green{background:var(--green);border:none;color:#000;font-weight:700;font-size:11px;padding:5px 13px;border-radius:var(--r);cursor:pointer;font-family:var(--mono);transition:opacity .15s;}
 .btn-green:hover{opacity:.85;}
 .btn-green:disabled{opacity:.35;cursor:not-allowed;}
@@ -105,6 +103,11 @@ input.sel{cursor:text;}
 .drop-zone{border:2px dashed var(--border2);border-radius:var(--r2);padding:20px;text-align:center;cursor:pointer;transition:all .15s;color:var(--text3);font-size:12px;font-family:var(--mono);}
 .drop-zone:hover,.drop-zone.drag{border-color:var(--green);color:var(--text);background:rgba(0,255,136,.03);}
 .drop-zone input{display:none;}
+/* La zona de soltar del Editor crece para llenar el espacio libre del panel
+   (ed-body es flex column). Solo se ve en el estado inicial, así que solo ahí
+   ocupa el hueco; el .drop-zone del modal "Subir doc" no se ve afectado. */
+#edManualArea{flex:1 1 auto;min-height:0;}
+#dropZone{height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:160px;}
 .dz-icon{font-size:28px;margin-bottom:6px;opacity:.5;}
 .dz-note{font-size:10px;color:var(--text3);margin-top:4px;}
 
@@ -113,8 +116,28 @@ input.sel{cursor:text;}
 .ai-card.show{display:block;}
 .ai-card-hd{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:10px;font-weight:700;color:var(--purple);letter-spacing:2px;text-transform:uppercase;font-family:var(--mono);}
 .ai-section{margin-bottom:12px;}
-.ai-section-title{font-size:9px;font-weight:700;color:var(--cyan);text-transform:uppercase;letter-spacing:2px;margin-bottom:5px;font-family:var(--mono);}
+.ai-section-title{font-size:9px;font-weight:700;color:var(--green);text-transform:uppercase;letter-spacing:2px;margin-bottom:5px;font-family:var(--mono);}
 .ai-section-body{font-size:12.5px;line-height:1.7;color:var(--text);}
+/* Botón «Cancelar» del proceso del Editor / Analizar / Subir doc */
+.btn-cancelar{background:transparent;border:1px solid rgba(255,51,68,.55);color:var(--red);font-weight:700;font-size:11px;padding:6px 14px;border-radius:var(--r);font-family:var(--mono);cursor:pointer;white-space:nowrap;}
+.btn-cancelar:hover{background:rgba(255,51,68,.1);}
+.btn-cancelar:disabled,.btn-cancelar-outline:disabled{opacity:.6;cursor:wait;}
+/* Ya guardando en la BBDD: rojo oscuro y sin poder pulsarse */
+.btn-cancelar.guardando,.btn-cancelar-outline.guardando{opacity:1;cursor:not-allowed;background:#2a0d12!important;color:#8a3a44!important;border-color:#5a1c25!important;}
+.btn-cancelar-outline{color:var(--red)!important;border-color:rgba(255,51,68,.55)!important;}
+.btn-si-cancelar{background:var(--red);border:none;color:#000;font-weight:700;font-size:11px;padding:7px 18px;border-radius:var(--r);font-family:var(--mono);cursor:pointer;}
+.aviso-cancelar{margin-top:12px;padding:12px 14px;border:1px solid rgba(255,51,68,.45);border-left:3px solid var(--red);border-radius:var(--r2);background:rgba(255,51,68,.06);color:var(--red);font-size:13px;}
+.md-h2{font-size:12.5px;font-weight:700;color:var(--blue);letter-spacing:.5px;margin:14px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--border);}
+.md-h2:first-child{margin-top:0;}
+.md-p{margin:0 0 10px;}
+.md-p:last-child{margin-bottom:0;}
+.md-ul{margin:0 0 10px 18px;padding:0;}
+.md-ul li{margin-bottom:4px;}
+.md-code{font-family:var(--mono);color:var(--orange);background:var(--bg4);padding:1px 4px;border-radius:3px;font-size:11px;}
+.md-table{width:100%;border-collapse:collapse;font-size:11.5px;margin:4px 0 10px;}
+.md-table th{background:var(--bg4);color:var(--green);padding:5px 8px;text-align:left;font-size:9px;letter-spacing:1px;border:1px solid var(--border2);}
+.md-table td{padding:5px 8px;border:1px solid var(--border);vertical-align:top;color:var(--text2);}
+.md-table tr:hover td{background:var(--bg4);}
 .cmd-table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11px;margin-top:4px;}
 .cmd-table th{background:var(--bg4);color:var(--green);padding:5px 8px;text-align:left;font-size:9px;letter-spacing:1px;border:1px solid var(--border2);}
 .cmd-table td{padding:5px 8px;border:1px solid var(--border);vertical-align:top;}
@@ -991,27 +1014,8 @@ body::after{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
 
       <div class="ed-toolbar" id="edToolbar" style="border:1px solid var(--border2);border-radius:var(--r2);">
         <input class="ed-title" id="noteTitle" type="text" placeholder="Para apuntes cortos o específicos." autocomplete="off">
-        <select class="sel" id="noteCat" style="display:none">
-          <option value="reconocimiento">Reconocimiento</option>
-          <option value="enumeracion">Enumeración</option>
-          <option value="explotacion">Explotación</option>
-          <option value="post-explotacion">Post-Explotación</option>
-          <option value="web-hacking">Web Hacking</option>
-          <option value="redes">Redes</option>
-          <option value="criptografia">Criptografía</option>
-          <option value="forense">Forense</option>
-          <option value="malware">Malware</option>
-          <option value="osint">OSINT</option>
-          <option value="ingenieria-social">Ing. Social</option>
-          <option value="herramienta">Herramienta</option>
-          <option value="comandos">Comandos</option>
-          <option value="vulnerabilidad">Vulnerabilidad</option>
-          <option value="metodologia">Metodología</option>
-          <option value="teoria" selected>Teoría</option>
-        </select>
-        <input class="tags-in" id="noteTags" type="text" style="display:none" placeholder="tags: nmap, xss..." autocomplete="off">
         <button class="btn-ai" id="btnAnalyze" onclick="analyzeNote()">✦ Analizar</button>
-        <button class="btn-outline" style="display:none" onclick="newNote()">+ Nueva</button>
+        <button id="btnAnalyzeCancel" class="btn-cancelar" style="display:none" onclick="pedirCancelar('analizar')">✕ Cancelar</button>
         <button id="btnDownloadNote" style="display:none;background:var(--green);border:none;color:#000;font-weight:700;font-size:11px;padding:5px 12px;border-radius:var(--r);cursor:pointer;font-family:var(--mono);" onclick="downloadNoteFile()">⬇ Descargar</button>
         <button class="btn-danger" id="btnDel" style="display:none" onclick="deleteNote()">✕</button>
       </div>
@@ -1019,7 +1023,7 @@ body::after{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
       <div id="edSourceCard" style="padding:9px 12px;border:1px solid var(--border2);border-radius:var(--r2);background:var(--bg2);user-select:none;cursor:default;">
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:15px;">🎬</span>
-          <input id="edVideoUrl" type="text" oninput="if(_edState==='hecho')_edPreview('inicial')" placeholder="Pega una URL de YouTube / Vimeo..." style="flex:1;background:var(--bg3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r);padding:7px 12px;font-size:13px;font-family:var(--mono);outline:none;user-select:text;cursor:text;">
+          <input id="edVideoUrl" type="text" oninput="if(_edState==='hecho'||_edState==='automaticos'||_edState==='ya')_edPreview('inicial')" placeholder="Pega una URL de YouTube / Vimeo..." style="flex:1;background:var(--bg3);border:1px solid var(--border2);color:var(--text);border-radius:var(--r);padding:7px 12px;font-size:13px;font-family:var(--mono);outline:none;user-select:text;cursor:text;">
           <span style="font-size:8px;color:var(--orange);border:1px solid rgba(255,102,0,.4);border-radius:8px;padding:1px 4px;font-family:var(--mono);" title="Usa OPENAI_API_KEY y ANTHROPIC_API_KEY">API</span>
           <span style="font-size:8px;color:var(--orange);border:1px solid rgba(255,102,0,.4);border-radius:8px;padding:1px 4px;font-family:var(--mono);" title="Función en fase beta">BETA</span>
           <button id="edSourceBtn" onclick="_edSourceClick()" style="background:linear-gradient(135deg,var(--purple),var(--blue));border:none;color:#fff;font-weight:700;font-size:10px;padding:4px 10px;border-radius:var(--r);font-family:var(--mono);cursor:pointer;">▶ Transcribir</button>
@@ -1034,6 +1038,56 @@ body::after{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
       </div>
 
       <div id="edPipeSteps"></div>
+
+      <!-- Botón «Cancelar»: solo mientras el proceso del Editor está en marcha. -->
+      <div id="edCancelRow" style="display:none;justify-content:flex-end;">
+        <button id="edCancelBtn" class="btn-cancelar" onclick="pedirCancelar('editor')">✕ Cancelar</button>
+      </div>
+
+      <!-- Vídeo sin subtítulos oficiales: el texto salió de los subtítulos automáticos
+           de YouTube (fuente_texto "subtitulos_automaticos"). Va antes de edDoneCard
+           para que la descarga quede al final, como en el mockup (artboard 4c). -->
+      <div id="edAutoCard" style="display:none;background:var(--bg3);border:1px solid rgba(255,102,0,.35);border-left:3px solid var(--orange);border-radius:var(--r2);padding:16px 18px;align-items:center;gap:14px;user-select:none;cursor:default;">
+        <span style="font-size:22px;">⚠</span>
+        <div style="flex:1;">
+          <div style="font-size:10px;font-weight:700;color:var(--orange);letter-spacing:2px;text-transform:uppercase;font-family:var(--mono);margin-bottom:4px;">Resumen hecho con subtítulos automáticos de YouTube</div>
+          <div style="font-size:13px;font-family:var(--mono);color:var(--text);">El vídeo no tiene subtítulos oficiales. Revisa los nombres propios poco conocidos (empresas, plataformas, personas): pueden estar mal escritos.</div>
+        </div>
+      </div>
+
+      <div id="edAutoInfoCard" style="display:none;background:var(--bg3);border:1px solid var(--border2);border-left:3px solid var(--border2);border-radius:var(--r2);padding:16px 18px;align-items:center;gap:14px;user-select:none;cursor:default;">
+        <span style="font-size:22px;color:var(--text3);">ℹ</span>
+        <div style="flex:1;">
+          <div style="font-size:10px;font-weight:700;color:var(--text2);letter-spacing:2px;text-transform:uppercase;font-family:var(--mono);margin-bottom:4px;">Por qué este aviso</div>
+          <div style="font-size:13px;font-family:var(--mono);color:var(--text);">Todo se ha guardado bien: nota, herramientas y grafo. El aviso solo indica de dónde salió el texto. Los subtítulos automáticos son gratis y bastan para resumir, pero el reconocimiento de voz falla con nombres raros (por ejemplo, «Secur0» puede salir como «Securou»). No hay nada que reintentar; si ves un nombre mal escrito, corrígelo en la nota.</div>
+        </div>
+      </div>
+
+      <!-- Vídeo o documento que ya está en la BBDD: se para antes de gastar (mockup,
+           artboard 5a). "Procesar de nuevo" actualiza esa misma nota, sin crear otra. -->
+      <div id="edYaCard" style="display:none;background:var(--bg3);border:1px solid rgba(0,170,255,.35);border-left:3px solid var(--blue);border-radius:var(--r2);padding:16px 18px;align-items:center;gap:14px;user-select:none;cursor:default;">
+        <span style="font-size:22px;color:var(--blue);">ℹ</span>
+        <div style="flex:1;">
+          <div id="edYaTitle" style="font-size:10px;font-weight:700;color:var(--blue);letter-spacing:2px;text-transform:uppercase;font-family:var(--mono);margin-bottom:4px;">Este vídeo ya está en la base de datos</div>
+          <div id="edYaMsg" style="font-size:13px;font-family:var(--mono);color:var(--text);"></div>
+        </div>
+      </div>
+
+      <div id="edYaInfoCard" style="display:none;background:var(--bg3);border:1px solid var(--border2);border-left:3px solid var(--border2);border-radius:var(--r2);padding:16px 18px;align-items:center;gap:14px;user-select:none;cursor:default;">
+        <span style="font-size:22px;color:var(--text3);">ℹ</span>
+        <div style="flex:1;">
+          <div style="font-size:10px;font-weight:700;color:var(--text2);letter-spacing:2px;text-transform:uppercase;font-family:var(--mono);margin-bottom:4px;">Por qué se para</div>
+          <div id="edYaInfoMsg" style="font-size:13px;font-family:var(--mono);color:var(--text);"></div>
+        </div>
+      </div>
+
+      <div id="edYaBtns" style="display:none;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--r2);padding:20px 18px;flex-direction:column;align-items:center;gap:14px;text-align:center;user-select:none;cursor:default;">
+        <div style="font-size:14px;font-family:var(--mono);color:var(--text);">¿Qué quieres hacer?</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
+          <button onclick="_edYaAbrir()" style="background:var(--green);border:none;color:#000;font-weight:700;font-size:11px;padding:7px 16px;border-radius:var(--r);font-family:var(--mono);cursor:pointer;">Abrir la nota</button>
+          <button id="edYaRehacer" onclick="_edYaRehacer()" style="background:var(--bg4);border:1px solid var(--border2);color:var(--text2);font-weight:700;font-size:11px;padding:7px 16px;border-radius:var(--r);font-family:var(--mono);cursor:pointer;">Procesar de nuevo</button>
+        </div>
+      </div>
 
       <div id="edDoneCard" style="display:none;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--r2);padding:20px 18px;flex-direction:column;align-items:center;gap:14px;text-align:center;user-select:none;cursor:default;">
         <div style="font-size:14px;font-family:var(--mono);color:var(--text);">Todo se ha hecho con éxito. Pulsa este botón para descargar el resumen.</div>
@@ -1053,7 +1107,7 @@ body::after{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
         <span style="font-size:22px;color:var(--text3);">ℹ</span>
         <div style="flex:1;">
           <div style="font-size:10px;font-weight:700;color:var(--text2);letter-spacing:2px;text-transform:uppercase;font-family:var(--mono);margin-bottom:4px;">Por qué el fallo se ve aquí</div>
-          <div style="font-size:13px;font-family:var(--mono);color:var(--text);">BBDD y Obsidian degradan en silencio — solo Cinéfilo o Escritor rompen la cadena así.</div>
+          <div id="edErrInfoMsg" style="font-size:13px;font-family:var(--mono);color:var(--text);">BBDD y Obsidian degradan en silencio — solo Cinéfilo o Escritor rompen la cadena así.</div>
         </div>
       </div>
 
@@ -1252,6 +1306,10 @@ La IA clasificará el contenido, extraerá comandos, herramientas y CVEs automá
   <div class="panel" id="panel-graph">
     <div class="graph-toolbar">
       <span style="font-size:11px;color:var(--text3);font-family:var(--mono);flex-shrink:0;">Grafo de conocimiento</span>
+      <div style="display:flex;gap:4px;flex-shrink:0;">
+        <button class="os-btn active" id="gSrc-db" onclick="setGraphSource('db')">🗄 BBDD</button>
+        <button class="os-btn" id="gSrc-vault" onclick="setGraphSource('vault')">📓 Vault Obsidian</button>
+      </div>
       <div style="display:flex;gap:4px;flex-wrap:wrap;">
         <button class="os-btn active" id="gBtn-all" onclick="setGraphGroup('all',this)">Todos</button>
         <button class="os-btn" id="gBtn-attack"      onclick="setGraphGroup('attack',this)"      style="color:#ff3344;border-color:rgba(255,51,68,.4);">⚔ Ataque</button>
@@ -2048,8 +2106,15 @@ EXEC xp_cmdshell 'whoami';</pre>
       </div>
     </div>
     <div id="uploadResult" style="display:none;"></div>
-    <div class="modal-actions">
+    <!-- Cancelar dentro de la propia ventana: el aviso sale aquí, no en otro popup. -->
+    <div id="upCancelConfirm" class="aviso-cancelar" style="display:none;">⚠ El coste de las llamadas no se recuperará después de esta acción. ¿Continuar?</div>
+    <div class="modal-actions" id="upActions">
+      <button id="upCancelBtn" class="btn-outline btn-cancelar-outline" style="display:none" onclick="pedirCancelar('subir')">✕ Cancelar</button>
       <button class="btn-outline" onclick="closeModal('uploadModal')">Cerrar</button>
+    </div>
+    <div class="modal-actions" id="upCancelActions" style="display:none;">
+      <button class="btn-outline" onclick="cerrarCancelar()">No</button>
+      <button class="btn-si-cancelar" onclick="confirmarCancelar()">Sí</button>
     </div>
   </div>
 </div>
@@ -2432,6 +2497,30 @@ export TERM=xterm-256color</pre>
   </div>
 </div>
 
+<!-- Confirmación del botón «Cancelar» del Editor y de «Analizar». -->
+<div class="overlay" id="cancelModal" style="z-index:300;" onclick="if(event.target===this)cerrarCancelar()">
+  <div class="modal" role="alertdialog" aria-labelledby="cancelModalTitle" aria-describedby="cancelModalMsg" style="width:440px;border-color:rgba(255,51,68,.55);">
+    <h3 id="cancelModalTitle" style="color:var(--red);">⚠ Cancelar el proceso</h3>
+    <p id="cancelModalMsg" style="color:var(--red);">El coste de las llamadas no se recuperará después de esta acción. ¿Continuar?</p>
+    <div class="modal-actions">
+      <button class="btn-outline" onclick="cerrarCancelar()">No</button>
+      <button class="btn-si-cancelar" onclick="confirmarCancelar()">Sí</button>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="errorModal" style="z-index:300;" onclick="if(event.target===this)closeModal('errorModal')">
+  <div class="modal" role="alertdialog" aria-labelledby="errorModalTitle" aria-describedby="errorModalMsg" style="width:460px;border-color:rgba(255,51,68,.5);">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <h3 id="errorModalTitle" style="color:var(--red);flex:1;">⚠ Error</h3>
+      <button class="btn-outline" onclick="closeModal('errorModal')" aria-label="Cerrar" style="padding:2px 9px;">✕</button>
+    </div>
+    <p id="errorModalMsg" style="color:var(--text);white-space:pre-wrap;word-break:break-word;"></p>
+    <div class="modal-actions">
+      <button class="btn-outline" onclick="closeModal('errorModal')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
 <script>
 // ─── STATE ────────────────────────────────────────────────────────────────────
 const S = {
@@ -2451,7 +2540,7 @@ const API = {
   },
   async post(path,data){
     const r=await fetch(this.base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-    if(!r.ok) throw new Error(await r.text());
+    if(!r.ok){ const err=new Error(await r.text()); err.status=r.status; throw err; }
     return r.json();
   },
   async put(path,data){
@@ -2575,24 +2664,24 @@ function newNote(){
   S.currentNote=null;
   document.getElementById('noteTitle').value='';
   document.getElementById('noteContent').value='';
-  document.getElementById('noteCat').value='teoria';
-  document.getElementById('noteTags').value='';
+  document.getElementById('edVideoUrl').value='';
   document.getElementById('aiCard').classList.remove('show');
   document.getElementById('btnDel').style.display='none';
   document.getElementById('btnDownloadNote').style.display='none';
-  document.getElementById('noteTitle').focus();
   switchTab('editor');
   // Volver a modo "crear nueva": entrada desplegada, sin cabecera plegable.
   _edPreview('inicial');
+  // Al final: con la pestaña o la barra aún ocultas, focus() no hace nada.
+  document.getElementById('noteTitle').focus();
 }
 
 // Tira de pasos del pipeline de agentes en el Editor (Cinéfilo/Escritor/
 // Agrupador/BBDD/Obsi). _edStep pinta un paso; _edPreview fija el estado visible.
 function _edStep(label,state){
-  const icon={done:'✓',active:'⟳',pending:'·',error:'✕',warn:'⚠'}[state];
-  const color={done:'var(--green)',active:'var(--purple)',pending:'var(--border)',error:'var(--red)',warn:'var(--orange)'}[state];
+  const icon={done:'✓',active:'⟳',pending:'·',error:'✕',warn:'⚠',info:'ℹ'}[state];
+  const color={done:'var(--green)',active:'var(--purple)',pending:'var(--border)',error:'var(--red)',warn:'var(--orange)',info:'var(--blue)'}[state];
   const textColor=(state==='pending')?'var(--text3)':color;
-  const bg=(state==='error')?'rgba(255,51,68,.1)':(state==='warn')?'rgba(255,102,0,.1)':'var(--bg3)';
+  const bg=(state==='error')?'rgba(255,51,68,.1)':(state==='warn')?'rgba(255,102,0,.1)':(state==='info')?'rgba(0,170,255,.1)':'var(--bg3)';
   return `<div style="display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:var(--r);background:${bg};border:1px solid ${color};${state==='pending'?'opacity:.4;':''}">
     <span style="font-size:14px;width:16px;text-align:center;color:${textColor};">${icon}</span><span style="font-size:10.5px;font-family:var(--mono);color:${textColor};">${esc(label)}</span>
   </div>`;
@@ -2642,6 +2731,30 @@ function _edStartProgressPoll(kind){
           const idx=ids.indexOf(p.paso);
           if(idx>=0) _edSetCursoPaso(kind,idx);
         }
+        // Aviso en vivo (p. ej. el Agrupador reintentando tras un rechazo): amarillo.
+        if(!stopped&&p&&p.aviso) setStatus(p.aviso,'warn');
+        if(!stopped) _actualizarCancelable(p);
+      }catch(_){}
+    }
+  })();
+  return ()=>{stopped=true;};
+}
+// Desde Agente-BBDD la vuelta ya guarda y no se puede cancelar: el botón pasa a
+// «Guardando…», más oscuro y desactivado (y se cierra el aviso si estaba abierto).
+function _actualizarCancelable(p){
+  if(p&&p.activo&&p.cancelable===false&&!p.cancelando) _marcarGuardando();
+}
+// Poll ligero solo del aviso (reintentos), para flujos sin tira de pasos como Analizar.
+function _edStartAvisoPoll(){
+  let stopped=false;
+  (async()=>{
+    while(!stopped){
+      await new Promise(r=>setTimeout(r,800));
+      if(stopped) break;
+      try{
+        const p=await API.get('/api/progress');
+        if(!stopped&&p&&p.aviso) setStatus(p.aviso,'warn');
+        if(!stopped) _actualizarCancelable(p);  // también lo usan Analizar y Subir doc
       }catch(_){}
     }
   })();
@@ -2661,7 +2774,7 @@ function _edToggleEntrada(force){
 // Borra la tira de pipeline y oculta todas las tarjetas de resultado/estado.
 function _edClearPipeline(){
   document.getElementById('edPipeSteps').innerHTML='';
-  ['edDoneCard','edErrCard','edErrInfoCard','edWarnCard','edWarnInfoCard','edDocCard']
+  ['edDoneCard','edErrCard','edErrInfoCard','edWarnCard','edWarnInfoCard','edAutoCard','edAutoInfoCard','edDocCard','edYaCard','edYaInfoCard','edYaBtns','edCancelRow']
     .forEach(id=>document.getElementById(id).style.display='none');
 }
 
@@ -2675,6 +2788,15 @@ function _edPreview(name,o={}){
   document.getElementById('btnDownloadNote').style.display='none';
   _edEntradaColapsada=false;
   const busy=(name==='curso'&&o.live);
+  // «Cancelar» solo mientras el proceso está en marcha; en hecho/error/aviso no.
+  document.getElementById('edCancelRow').style.display=busy?'flex':'none';
+  // Al arrancar se limpia la barra de estado (si no, seguía el aviso de la vuelta anterior).
+  if(busy){ _resetBotonesCancelar(); setStatus('Procesando…'); }
+  else{
+    if(_cancelOrigen==='editor') closeModal('cancelModal');  // ya terminó: nada que cancelar
+    // Que no se quede «Procesando…» si la vuelta acabó sin poner otro mensaje (p. ej. un error).
+    if(document.getElementById('statusMsg').textContent==='Procesando…') setStatus('Listo');
+  }
   document.getElementById('edVideoUrl').disabled=busy;
   document.getElementById('edSourceBtn').disabled=busy;
   document.getElementById('edSourceBtn').style.opacity=busy?'.5':'';
@@ -2683,6 +2805,7 @@ function _edPreview(name,o={}){
         pipe=document.getElementById('edPipeSteps'),
         err=document.getElementById('edErrCard'),errInfo=document.getElementById('edErrInfoCard'),
         warn=document.getElementById('edWarnCard'),warnInfo=document.getElementById('edWarnInfoCard'),
+        auto=document.getElementById('edAutoCard'),autoInfo=document.getElementById('edAutoInfoCard'),
         srcCard=document.getElementById('edSourceCard'),docCard=document.getElementById('edDocCard'),
         docBack=document.getElementById('edDocBack'),
         srcBtn=document.getElementById('edSourceBtn'),beta=document.getElementById('edBetaNote');
@@ -2690,6 +2813,8 @@ function _edPreview(name,o={}){
   pipe.innerHTML='';
   err.style.display='none';errInfo.style.display='none';
   warn.style.display='none';warnInfo.style.display='none';
+  auto.style.display='none';autoInfo.style.display='none';
+  ['edYaCard','edYaInfoCard','edYaBtns'].forEach(id=>document.getElementById(id).style.display='none');
   document.getElementById('edDoneCard').style.display='none';
   instr.style.display='none';manual.style.display='none';beta.style.display='block';
   document.getElementById('edToolbar').style.display='none';
@@ -2732,6 +2857,7 @@ function _edPreview(name,o={}){
     </div>`;
     document.getElementById('edErrTitle').textContent=o.errTitle||'Fallo en el resumen (agente Escritor)';
     document.getElementById('edErrMsg').textContent=o.errMsg||'Ha pasado algo, vuelve a intentarlo.';
+    document.getElementById('edErrInfoMsg').textContent=o.errInfo||'BBDD y Obsidian degradan en silencio — solo Cinéfilo o Escritor rompen la cadena así.';
     err.style.display='flex';errInfo.style.display='flex';
     beta.style.display='none';
   }else if(name==='hecho'){
@@ -2749,20 +2875,64 @@ function _edPreview(name,o={}){
     // salvo "Pasando al grafo" en naranja, más las dos tarjetas de aviso.
     if(kind==='doc'){docBack.style.display='inline-block';}
     else{srcBtn.textContent='✓ Transcrito';srcBtn.style.background='var(--bg4)';srcBtn.style.color='var(--text3)';}
-    const states=labels.map((_,i)=>i===labels.length-1?'warn':'done');
+    // Si además el texto salió de subtítulos automáticos, "Viendo peli.." también va
+    // en naranja y se añade su aviso (sin la tarjeta "Por qué", para no saturar).
+    const states=labels.map((_,i)=>i===labels.length-1||(o.automaticos&&i===0)?'warn':'done');
     pipe.innerHTML=`<div style="padding:10px 14px;border:1px solid var(--border2);border-radius:var(--r2);background:var(--bg2);">
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">${_edStepsRow(labels,states,true)}</div>
     </div>`;
     warn.style.display='flex';warnInfo.style.display='flex';
+    if(o.automaticos) auto.style.display='flex';
+    beta.style.display='none';
+  }else if(name==='automaticos'){
+    // Cadena completada con el texto de los subtítulos automáticos de YouTube (el
+    // vídeo no tiene oficiales): "Viendo peli.." en naranja, aviso de revisar los
+    // nombres propios y, al final, la descarga de siempre (mockup, artboard 4c).
+    srcBtn.textContent='✓ Subtítulos automáticos';srcBtn.style.background='var(--bg4)';srcBtn.style.color='var(--text3)';
+    const states=labels.map((_,i)=>i===0?'warn':'done');
+    pipe.innerHTML=`<div style="padding:10px 14px;border:1px solid var(--border2);border-radius:var(--r2);background:var(--bg2);">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">${_edStepsRow(labels,states,true)}</div>
+    </div>`;
+    auto.style.display='flex';autoInfo.style.display='flex';
+    document.getElementById('edDoneCard').style.display='flex';
+    beta.style.display='none';
+  }else if(name==='ya'){
+    // Ya estaba en la BBDD: el primer paso en azul ("Ya procesado"), el resto sin
+    // empezar, y las opciones de abrir la nota o rehacerla (mockup, artboard 5a).
+    const n=o.nota||{};
+    _edYaNota=n;
+    if(kind==='doc'){docBack.style.display='inline-block';}
+    const etiquetas=labels.slice();etiquetas[0]='Ya procesado';
+    const states=labels.map((_,i)=>i===0?'info':'pending');
+    pipe.innerHTML=`<div style="padding:10px 14px;border:1px solid var(--border2);border-radius:var(--r2);background:var(--bg2);">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">${_edStepsRow(etiquetas,states,true)}</div>
+    </div>`;
+    const que=kind==='doc'?'documento':'vídeo';
+    document.getElementById('edYaTitle').textContent=`Este ${que} ya está en la base de datos`;
+    document.getElementById('edYaMsg').textContent=
+      `Se procesó${n.fecha?' el '+n.fecha:''} como «${n.titulo||'sin título'}» (nota ${n.nota_id}). No se ha gastado nada.`;
+    document.getElementById('edYaInfoMsg').textContent=
+      `Volver a procesarlo costaría ${kind==='doc'?'unos céntimos':'unos 0,15 $'} y crearía una nota repetida. `+
+      'Si has cambiado los agentes y quieres rehacerlo, pulsa «Procesar de nuevo»: se actualizará la misma nota, sin crear otra.';
+    document.getElementById('edYaRehacer').textContent=kind==='doc'?'Procesar de nuevo':'Procesar de nuevo (~0,15 $)';
+    ['edYaCard','edYaInfoCard'].forEach(id=>document.getElementById(id).style.display='flex');
+    document.getElementById('edYaBtns').style.display='flex';
     beta.style.display='none';
   }
+}
+// Nota encontrada al detectar un vídeo o documento ya procesado ({nota_id, titulo, origen, fecha}).
+let _edYaNota=null;
+function _edYaAbrir(){ if(_edYaNota&&_edYaNota.nota_id) loadNote(_edYaNota.nota_id); }
+function _edYaRehacer(){
+  if(_edKind==='doc'){ if(_edLastDoc) uploadDocPipeline(_edLastDoc,true); }
+  else transcribeVideo(true);
 }
 document.addEventListener('DOMContentLoaded',()=>_edPreview('inicial'));
 
 // Botón de la tarjeta de vídeo: cambia de papel según el estado.
 function _edSourceClick(){
   if(_edState==='error'){_edPreview('inicial');return;}   // "← Volver"
-  if(_edState==='hecho'||_edState==='aviso') return;       // "✓ Transcrito", atenuado
+  if(_edState==='hecho'||_edState==='aviso'||_edState==='automaticos') return;  // atenuado
   transcribeVideo();
 }
 
@@ -2789,7 +2959,65 @@ function downloadResumen(){
   document.body.appendChild(a);a.click();a.remove();
 }
 
-async function transcribeVideo(){
+// ─── Botón «Cancelar» (Editor, Analizar y Subir doc) ─────────────────────────
+// Pide al backend que pare la vuelta en curso. La petición larga que la lanzó
+// termina con 409 {cancelado:true} cuando el agente que trabaja llega a su
+// siguiente punto de corte y se ha deshecho todo lo generado; hasta entonces el
+// botón dice «Cancelando…». En Editor y Analizar se confirma en #cancelModal; en
+// «Subir doc» el aviso sale dentro de la propia ventana.
+let _cancelOrigen=null;
+const _CANCEL_BTNS=['edCancelBtn','btnAnalyzeCancel','upCancelBtn'];
+function _resetBotonesCancelar(){
+  _CANCEL_BTNS.forEach(id=>{const b=document.getElementById(id);b.disabled=false;b.classList.remove('guardando');b.textContent='✕ Cancelar';});
+}
+// Ya guardando en la BBDD (desde Agente-BBDD): no se puede cancelar.
+function _marcarGuardando(){
+  _CANCEL_BTNS.forEach(id=>{const b=document.getElementById(id);b.disabled=true;b.classList.add('guardando');b.textContent='Guardando…';});
+  // Si el aviso de cancelar estaba abierto, ya no tiene sentido.
+  closeModal('cancelModal');
+  document.getElementById('upCancelConfirm').style.display='none';
+  document.getElementById('upCancelActions').style.display='none';
+  document.getElementById('upActions').style.display='';
+}
+function pedirCancelar(origen){
+  _cancelOrigen=origen;
+  if(origen==='subir'){
+    document.getElementById('upCancelConfirm').style.display='block';
+    document.getElementById('upActions').style.display='none';
+    document.getElementById('upCancelActions').style.display='';
+  }else{
+    document.getElementById('cancelModal').classList.add('show');
+  }
+}
+function cerrarCancelar(){
+  closeModal('cancelModal');
+  document.getElementById('upCancelConfirm').style.display='none';
+  document.getElementById('upCancelActions').style.display='none';
+  document.getElementById('upActions').style.display='';
+}
+async function confirmarCancelar(){
+  cerrarCancelar();
+  _CANCEL_BTNS.forEach(id=>{const b=document.getElementById(id);b.disabled=true;b.textContent='Cancelando…';});
+  setStatus('Cancelando el proceso…','warn');
+  try{
+    await API.post('/api/cancel',{});
+  }catch(e){
+    // 409 aquí = ya no había proceso (terminó justo antes de pulsar «Sí»), o ya
+    // estaba guardando en la BBDD y no se puede cancelar.
+    let msg=e.message,guardando=false;
+    try{const b=JSON.parse(e.message);msg=b.detail||msg;guardando=!!b.guardando;}catch(_){}
+    if(guardando) _marcarGuardando(); else _resetBotonesCancelar();
+    setStatus(msg,'warn');
+  }
+}
+// ¿La petición terminó porque el usuario la canceló? (409 con cancelado:true;
+// el otro 409, «ya hay un proceso en curso», no lo lleva).
+function _esCancelado(e){
+  try{return e.status===409&&JSON.parse(e.message).cancelado===true;}catch(_){return false;}
+}
+const MSG_CANCELADO='Proceso cancelado. Se han borrado los datos que había generado.';
+
+async function transcribeVideo(reprocesar=false){
   const url=document.getElementById('edVideoUrl').value.trim();
   if(!url){setStatus('Pega la URL de un vídeo antes de transcribir','warn');return;}
   _edPdfUrl=null;
@@ -2797,16 +3025,33 @@ async function transcribeVideo(){
   _edPreview('curso',{live:true});
   const stopPoll=_edStartProgressPoll('video');
   try{
-    const res=await API.post('/api/cinefilo/transcribir',{url});
+    const res=await API.post('/api/cinefilo/transcribir',{url,reprocesar});
     stopPoll();
+    if(res.ya_procesado){
+      _edPreview('ya',{nota:res.ya_procesado});
+      setStatus('Este vídeo ya estaba en la base de datos — no se ha gastado nada');
+      return;
+    }
     _edPdfUrl=res.pdf_url||null;
     _edObsiIds=res.obsi_ids||null;
-    if(res.escritor_entregado){
+    if(res.escritor_entregado&&res.agrupador_entregado===false){
+      // El Escritor resumió, pero el Agrupador no guardó: fallo de ese paso (2), no
+      // aviso de Obsidian. Si el modelo rechazó el contenido, se dice tal cual.
+      _edPreview('error',{failAt:2,
+        errTitle:res.agrupador_rechazo?'El modelo rechazó el contenido (agente Agrupador)':'Fallo al guardar (agente Agrupador)',
+        errMsg:res.agrupador_rechazo||'La cadena no confirmó el guardado.',
+        errInfo:'El resumen sí se generó, pero no se ha guardado como nota: el Agrupador no pudo extraer los datos.'});
+    }else if(res.escritor_entregado){
       await loadAll();
-      // Cadena completada: si Obsi no sincronizó, "aviso"; si todo bien, "hecho".
+      // Cadena completada: si Obsi no sincronizó, "aviso"; si el texto salió de los
+      // subtítulos automáticos de YouTube, "automaticos"; si todo bien, "hecho".
+      const automaticos=res.fuente_texto==='subtitulos_automaticos';
       if(res.obsi_entregado===false){
-        _edPreview('aviso');
+        _edPreview('aviso',{automaticos});
         setStatus('Vídeo procesado, pero Obsidian no sincronizó','warn');
+      }else if(automaticos){
+        _edPreview('automaticos');
+        setStatus('Vídeo procesado con subtítulos automáticos — revisa los nombres propios','warn');
       }else{
         _edPreview('hecho');
         setStatus('Vídeo procesado — '+(res.titulo||url));
@@ -2819,6 +3064,9 @@ async function transcribeVideo(){
     // API.post lanza el cuerpo de la respuesta tal cual: {"detail":"..."} de FastAPI.
     let msg='Ha pasado algo, vuelve a intentarlo.';
     try{msg=JSON.parse(e.message).detail||msg;}catch(_){}
+    if(_esCancelado(e)){_edPreview('inicial');setStatus(MSG_CANCELADO,'warn');return;}
+    // 409 = ya hay otro proceso en marcha: no es un fallo de Cinéfilo.
+    if(e.status===409){_edPreview('inicial');setStatus(msg,'error');return;}
     _edPreview('error',{failAt:0,errTitle:'Fallo en la transcripción (agente Cinéfilo)',errMsg:msg});
   }
 }
@@ -2831,18 +3079,23 @@ function dropDocPipeline(e){
   const f=e.dataTransfer.files[0];
   if(f) uploadDocPipeline(f);
 }
-async function uploadDocPipeline(file){
+async function uploadDocPipeline(file,reprocesar=false){
   if(!file) return;
   _edLastDoc=file;_edPdfUrl=null;
   document.getElementById('aiCard').classList.remove('show');  // limpia una nota que se estuviera viendo
   _edPreview('curso',{live:true,kind:'doc',filename:file.name});
   const stopPoll=_edStartProgressPoll('doc');
-  const fd=new FormData();fd.append('file',file);
+  const fd=new FormData();fd.append('file',file);fd.append('reprocesar',reprocesar?'true':'false');
   try{
     const r=await fetch('/api/upload',{method:'POST',body:fd});
     stopPoll();
-    if(!r.ok) throw new Error(await r.text());
+    if(!r.ok){ const err=new Error(await r.text()); err.status=r.status; throw err; }
     const data=await r.json();
+    if((data.escritor||{}).ya_procesado){
+      _edPreview('ya',{kind:'doc',filename:file.name,nota:data.escritor.ya_procesado});
+      setStatus('Este documento ya estaba en la base de datos — no se ha gastado nada');
+      return;
+    }
     _edPdfUrl=(data.escritor||{}).pdf_url||null;
     _edObsiIds=(data.escritor||{}).obsi_ids||null;
     const n=data.note;
@@ -2857,6 +3110,12 @@ async function uploadDocPipeline(file){
         _edPreview('hecho',{kind:'doc',filename:file.name});
         setStatus('Documento procesado — '+(n.tools||[]).length+' tools, '+(n.commands||[]).length+' comandos');
       }
+    }else if((data.escritor||{}).agrupador_rechazo){
+      // El modelo rechazó el contenido en el Agrupador (paso 1) tras los reintentos.
+      _edPreview('error',{kind:'doc',filename:file.name,failAt:1,
+        errTitle:'El modelo rechazó el contenido (agente Agrupador)',
+        errMsg:data.escritor.agrupador_rechazo,
+        errInfo:'El resumen sí se generó, pero no se ha guardado como nota: el Agrupador no pudo extraer los datos.'});
     }else{
       _edPreview('error',{kind:'doc',filename:file.name,failAt:0,
         errTitle:'Documento procesado pero no guardado',
@@ -2866,8 +3125,13 @@ async function uploadDocPipeline(file){
     stopPoll();
     let msg='Ha pasado algo, vuelve a intentarlo.';
     try{msg=JSON.parse(e.message).detail||msg;}catch(_){}
+    if(_esCancelado(e)){_edPreview('inicial');setStatus(MSG_CANCELADO,'warn');return;}
+    // 409 = ya hay otro proceso en marcha: no es un fallo del Escritor.
+    if(e.status===409){_edPreview('inicial');setStatus(msg,'error');return;}
+    // 413 = el fichero pasa de los límites de subida (S5): no llegó a ningún agente.
     _edPreview('error',{kind:'doc',filename:file.name,failAt:0,
-      errTitle:'Fallo en el resumen (agente Escritor)',errMsg:msg});
+      errTitle:e.status===413?'Documento no admitido':'Fallo en el resumen (agente Escritor)',errMsg:msg,
+      errInfo:e.status===413?'Se rechaza antes de procesarlo: no se ha gastado nada.':undefined});
   }
 }
 
@@ -2899,8 +3163,6 @@ async function loadNote(id){
     S.currentNote=n;
     document.getElementById('noteTitle').value=n.title;
     document.getElementById('noteContent').value=n.content;
-    document.getElementById('noteCat').value=n.category||'teoria';
-    document.getElementById('noteTags').value=(n.tags||[]).join(', ');
     document.getElementById('btnDel').style.display='';
     document.getElementById('btnDownloadNote').style.display='';
     document.getElementById('aiCard').classList.remove('show');
@@ -2909,6 +3171,8 @@ async function loadNote(id){
     // quede arriba, con la cabecera "Nueva entrada" para volver a desplegarla.
     _edState='nota';
     _edClearPipeline();
+    // _edPreview oculta esta barra (título, Descargar, ✕) fuera de "inicial".
+    document.getElementById('edToolbar').style.display='flex';
     document.getElementById('edEntradaBar').style.display='flex';
     _edToggleEntrada(true);
     // Mostrar la tarjeta de análisis si la nota tiene algo que enseñar: resumen,
@@ -2928,26 +3192,6 @@ async function loadNote(id){
   }catch(e){setStatus('Error cargando nota: '+e.message,'error');}
 }
 
-async function saveNote(){
-  const title=document.getElementById('noteTitle').value.trim();
-  const content=document.getElementById('noteContent').value.trim();
-  if(!title||!content){setStatus('Título y contenido requeridos','warn');return;}
-  const tags=document.getElementById('noteTags').value.split(',').map(t=>t.trim()).filter(Boolean);
-  const data={title,content,category:document.getElementById('noteCat').value,tags};
-  try{
-    if(S.currentNote){
-      const n=await API.put('/api/notes/'+S.currentNote.id,data);
-      S.currentNote=n;
-    } else {
-      const n=await API.post('/api/notes',data);
-      S.currentNote=n;
-      document.getElementById('btnDel').style.display='';
-    }
-    await loadAll();
-    setStatus('Nota guardada');
-  }catch(e){setStatus('Error guardando: '+e.message,'error');}
-}
-
 async function deleteNote(){
   if(!S.currentNote||!confirm('¿Eliminar esta nota?')) return;
   try{
@@ -2964,18 +3208,19 @@ async function analyzeNote(){
   showGlobalProgress('Analizando con Agrupador...');
   document.getElementById('btnAnalyze').disabled=true;
   document.getElementById('btnAnalyze').innerHTML='<span class="dots"><span></span><span></span><span></span></span>';
+  _resetBotonesCancelar();
+  document.getElementById('btnAnalyzeCancel').style.display='';
+  const stopAviso=_edStartAvisoPoll();  // pinta en amarillo los reintentos del Agrupador
   try{
     // Sin título aparte: se usa el propio texto recortado, para que no salgan todas "Sin titulo".
     // Corta por la última palabra completa (sin "…", que acaba en el nombre del fichero del vault).
     let title=text;
     if(title.length>80){const cut=title.slice(0,80);const sp=cut.lastIndexOf(' ');title=(sp>0?cut.slice(0,sp):cut).replace(/[\s\-—–:,;.]+$/,'');}
     const res=await API.post('/api/analyze',{text,title});
+    stopAviso();
     const n=res.note;
     if(n){
       showAIResult(n);
-      document.getElementById('noteCat').value=n.category||'teoria';
-      if(n.tags&&n.tags.length&&!document.getElementById('noteTags').value)
-        document.getElementById('noteTags').value=n.tags.join(', ');
       if(!document.getElementById('noteTitle').value&&n.subcategory)
         document.getElementById('noteTitle').value=n.subcategory;
       await loadAll();
@@ -2983,7 +3228,17 @@ async function analyzeNote(){
     } else {
       hideGlobalProgress('Procesado, pero no se ha guardado (Agrupador/BBDD no confirmaron)','warn');
     }
-  }catch(e){hideGlobalProgress('Error en análisis: '+e.message,'error');}
+  }catch(e){
+    stopAviso();
+    // Durante los reintentos el aviso sale en amarillo (vía el poll). El fallo final
+    // —agotados los reintentos (503) o cualquier otro error— sale en rojo con popup.
+    let msg=e.message;try{msg=JSON.parse(e.message).detail||msg;}catch(_){}
+    if(_esCancelado(e)) hideGlobalProgress(MSG_CANCELADO,'warn');
+    else if(e.status===503) hideGlobalProgress(msg,'error');
+    else hideGlobalProgress('Error en análisis: '+msg,'error');
+  }
+  document.getElementById('btnAnalyzeCancel').style.display='none';
+  if(_cancelOrigen==='analizar') closeModal('cancelModal');  // ya terminó: nada que cancelar
   document.getElementById('btnAnalyze').disabled=false;
   document.getElementById('btnAnalyze').innerHTML='✦ Analizar';
 }
@@ -2995,7 +3250,7 @@ function showAIResult(res){
 
   let html='';
   if(res.subcategory) html+=`<div class="ai-section"><div class="ai-section-title">Tema</div><div class="ai-section-body">${esc(res.subcategory)}</div></div>`;
-  if(res.summary) html+=`<div class="ai-section"><div class="ai-section-title">Resumen</div><div class="ai-section-body">${esc(res.summary)}</div></div>`;
+  if(res.summary) html+=`<div class="ai-section"><div class="ai-section-title">Resumen</div><div class="ai-section-body">${mdToHtml(res.summary)}</div></div>`;
   if(res.tags&&res.tags.length) html+=`<div class="ai-section"><div class="ai-section-title">Tags</div><div class="ai-section-body">${res.tags.map(t=>`<span class="pill" style="background:var(--bg4);border:1px solid var(--border2);color:var(--text2)">${esc(t)}</span>`).join('')}</div></div>`;
   if(res.tools&&res.tools.length){
     html+=`<div class="ai-section"><div class="ai-section-title">Herramientas detectadas (${res.tools.length})</div><div class="ai-section-body">`;
@@ -3041,8 +3296,29 @@ function dropFile(e,modal=false){
   if(f) uploadFile(f,modal);
 }
 
-async function uploadFile(file,modal=false){
+// Último fichero de «Subir doc» y datos de su vuelta, para «Procesar de nuevo» y
+// «Reintentar Obsidian» desde la ventana (los mismos casos que trata el Editor).
+let _upLastFile=null,_upYaNota=null,_upObsiIds=null;
+function _upYaAbrir(){ if(_upYaNota&&_upYaNota.nota_id){ closeModal('uploadModal'); loadNote(_upYaNota.nota_id); } }
+function _upYaRehacer(){ if(_upLastFile) uploadFile(_upLastFile,true,true); }
+async function _upRetryObsi(){
+  if(!_upObsiIds){setStatus('No hay datos para reintentar la sincronización','warn');return;}
+  setStatus('Reintentando sincronización con Obsidian...');
+  try{
+    await API.post('/api/obsi/sync',_upObsiIds);
+    await loadAll();
+    const av=document.getElementById('upObsiAviso');
+    if(av) av.outerHTML='<div style="margin-top:6px;font-size:11px;color:var(--green);font-family:var(--mono);">✓ Sincronizado con Obsidian</div>';
+    setStatus('Sincronización con Obsidian completada');
+  }catch(e){
+    let msg=e.message;try{msg=JSON.parse(e.message).detail||msg;}catch(_){}
+    setStatus('Obsidian sigue sin responder: '+msg,'warn');
+  }
+}
+
+async function uploadFile(file,modal=false,reprocesar=false){
   if(!file) return;
+  _upLastFile=file;_upYaNota=null;_upObsiIds=null;
   if(modal){
     setStatus('Procesando '+file.name+'...');
   } else {
@@ -3053,22 +3329,55 @@ async function uploadFile(file,modal=false){
     document.getElementById('uploadProgress').style.display='block';
     document.getElementById('uploadProgressLabel').textContent='⏳ Escritor → Agrupador → BBDD → Obsidian...';
     document.getElementById('uploadResult').style.display='none';
+    // «Cancelar» dentro de la ventana mientras procesa.
+    _resetBotonesCancelar();
+    document.getElementById('upCancelBtn').style.display='';
   }
+  // Sondeo del progreso: pasa el botón a «Guardando…» al llegar a Agente-BBDD.
+  const stopUpPoll=modal?_edStartAvisoPoll():()=>{};
 
   const fd=new FormData();
   fd.append('file',file);
+  // «Procesar de nuevo» desde el aviso de documento ya procesado: actualiza esa nota.
+  if(reprocesar) fd.append('reprocesar','true');
   try{
     const r=await fetch('/api/upload',{method:'POST',body:fd});
-    if(!r.ok) throw new Error(await r.text());
+    if(!r.ok){ const err=new Error(await r.text()); err.status=r.status; throw err; }
     const data=await r.json();
     const n=data.note;
+    const rechazo=(data.escritor||{}).agrupador_rechazo||null;  // el modelo rechazó el contenido
+    const ya=(data.escritor||{}).ya_procesado||null;             // ya estaba en la BBDD
+    // Guardado, pero Obsi (último paso) no sincronizó: aviso, como en el Editor.
+    const sinObsi=!!n&&(data.escritor||{}).obsi_entregado===false;
+    _upObsiIds=(data.escritor||{}).obsi_ids||null;
+
+    if(ya){
+      _upYaNota=ya;
+      if(modal){
+        document.getElementById('modalDropLabel').textContent='ℹ '+file.name;
+        document.getElementById('uploadProgress').style.display='none';
+        const btn='font-weight:700;font-size:11px;padding:7px 16px;border-radius:var(--r);font-family:var(--mono);cursor:pointer;';
+        document.getElementById('uploadResult').innerHTML=`<div class="osint-result-card" style="margin-top:8px;border-left:3px solid var(--blue);">
+            <div class="osint-result-hd" style="color:var(--blue);">Este documento ya está en la base de datos</div>
+            <div style="font-size:11px;color:var(--text2);font-family:var(--mono);padding:6px 0;">
+              Se procesó${ya.fecha?' el '+esc(ya.fecha):''} como «${esc(ya.titulo||'sin título')}» (nota ${esc(String(ya.nota_id))}). No se ha gastado nada.
+              Volver a procesarlo costaría unos céntimos; se actualizará la misma nota, sin crear otra.
+            </div>
+            <div style="display:flex;gap:8px;margin-top:6px;">
+              <button onclick="_upYaAbrir()" style="${btn}background:var(--blue);border:none;color:#000;">Abrir nota</button>
+              <button onclick="_upYaRehacer()" style="${btn}background:var(--bg4);border:1px solid var(--border2);color:var(--text2);">Procesar de nuevo</button>
+            </div>
+          </div>`;
+        document.getElementById('uploadResult').style.display='block';
+        setStatus('Este documento ya estaba en la base de datos — no se ha gastado nada');
+      }else hideGlobalProgress('Este documento ya estaba en la base de datos — no se ha gastado nada');
+      return;
+    }
 
     if(n){
       document.getElementById('noteTitle').value=n.title||file.name.replace(/\.[^.]+$/,'');
       document.getElementById('noteContent').value=n.summary||'';
       showAIResult(n);
-      document.getElementById('noteCat').value=n.category||'teoria';
-      if(n.tags&&n.tags.length) document.getElementById('noteTags').value=n.tags.join(', ');
     }
 
     if(modal){
@@ -3091,7 +3400,17 @@ async function uploadFile(file,modal=false){
             <span class="osint-key">CVEs</span><span class="osint-val">${(n.cves||[]).length}</span>
           </div>
           <div style="margin-top:8px;font-size:11px;color:var(--green);font-family:var(--mono);">✓ Guardado como nota #${n.id}</div>
+          ${sinObsi?`<div id="upObsiAviso" style="margin-top:6px;font-size:11px;color:var(--orange);font-family:var(--mono);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            ⚠ Obsidian no sincronizó${_upObsiIds?` <button onclick="_upRetryObsi()" style="background:var(--bg4);border:1px solid rgba(255,102,0,.5);color:var(--orange);font-weight:700;font-size:10px;padding:3px 10px;border-radius:var(--r);font-family:var(--mono);cursor:pointer;">↺ Reintentar Obsidian</button>`:''}
+          </div>`:''}
           ${dlBtn}
+        </div>`;
+      } else if(rechazo){
+        rhtml=`<div class="osint-result-card" style="margin-top:8px;">
+          <div class="osint-result-hd">Resultado del análisis</div>
+          <div style="font-size:11px;color:var(--red);font-family:var(--mono);padding:8px 0;">
+            No guardado — ${esc(rechazo)}
+          </div>
         </div>`;
       } else {
         rhtml=`<div class="osint-result-card" style="margin-top:8px;">
@@ -3112,19 +3431,43 @@ async function uploadFile(file,modal=false){
     // aparecía solo el título, sin la barra para descargar/borrar la nota (2026-10-01).
     if(n) await loadNote(n.id);
     else if(!modal) switchTab('editor');
-    if(n){
+    if(sinObsi){
+      if(modal) setStatus('Documento procesado, pero Obsidian no sincronizó','warn');
+      else hideGlobalProgress('Documento procesado, pero Obsidian no sincronizó','warn');
+    } else if(n){
       if(modal) setStatus('Documento procesado — '+n.tools.length+' tools, '+n.commands.length+' comandos');
       else hideGlobalProgress('Documento procesado — '+n.tools.length+' tools, '+n.commands.length+' comandos');
+    } else if(rechazo){
+      if(modal) setStatus(rechazo,'error');
+      else hideGlobalProgress(rechazo,'error');
     } else {
       if(modal) setStatus('Procesado, no guardado','warn');
       else hideGlobalProgress('Procesado, no guardado','warn');
     }
   }catch(e){
-    if(modal) setStatus('Error procesando archivo: '+e.message,'error');
-    else hideGlobalProgress('Error procesando archivo: '+e.message,'error');
+    if(_esCancelado(e)){
+      if(modal){
+        document.getElementById('modalDropLabel').textContent='✕ Proceso cancelado — '+file.name;
+        document.getElementById('uploadProgress').style.display='none';
+        setStatus(MSG_CANCELADO,'warn');
+      } else hideGlobalProgress(MSG_CANCELADO,'warn');
+      return;
+    }
+    // Como en el Editor: si la respuesta no trae {"detail"} (caída de red, página de
+    // error), mensaje genérico en vez del texto en crudo.
+    let msg='Ha pasado algo, vuelve a intentarlo.';
+    try{msg=JSON.parse(e.message).detail||msg;}catch(_){}
+    if(modal) setStatus('Error procesando archivo: '+msg,'error');
+    else hideGlobalProgress('Error procesando archivo: '+msg,'error');
     if(modal){
-      document.getElementById('modalDropLabel').textContent='✗ Error: '+e.message;
+      document.getElementById('modalDropLabel').textContent='✗ Error: '+msg;
       document.getElementById('uploadProgress').style.display='none';
+    }
+  }finally{
+    stopUpPoll();
+    if(modal){
+      document.getElementById('upCancelBtn').style.display='none';
+      cerrarCancelar();
     }
   }
 }
@@ -3935,6 +4278,14 @@ const ENTITY_TYPES={
 };
 
 S.graphData=null;  // cache: {nodes, edges}
+S.graphSource='db';  // 'db' = /api/graph, 'vault' = /api/obsi/graph (wikilinks del vault)
+function setGraphSource(src){
+  S.graphSource=src;
+  S.graphData=null;
+  document.getElementById('gSrc-db').classList.toggle('active',src==='db');
+  document.getElementById('gSrc-vault').classList.toggle('active',src==='vault');
+  renderGraph();
+}
 
 function setGraphGroup(val,btn){
   S.graphGroup=val;
@@ -4019,7 +4370,7 @@ async function renderGraph(){
   if(!S.graphData){
     drawEmpty('⏳ Cargando grafo...');
     try{
-      S.graphData=await API.get('/api/graph');
+      S.graphData=await API.get(S.graphSource==='vault'?'/api/obsi/graph':'/api/graph');
     }catch(e){
       drawEmpty('Error: '+e.message,'#ff3344');
       return;
@@ -4571,15 +4922,32 @@ function hideGlobalProgress(msg,type='ok'){
   if(msg) setStatus(msg,type);
 }
 
+// Muchos errores llegan con la respuesta cruda de FastAPI pegada ({"detail":...}):
+// se deja solo el texto de detail (o los msg de un error de validación).
+function _limpiarError(msg){
+  const i=String(msg).indexOf('{');
+  if(i<0) return msg;
+  try{
+    const d=JSON.parse(String(msg).slice(i)).detail;
+    const txt=Array.isArray(d)?d.map(x=>x&&x.msg||JSON.stringify(x)).join('; '):d;
+    return txt?String(msg).slice(0,i)+txt:msg;
+  }catch(_){return msg;}
+}
+
 function setStatus(msg,type='ok'){
+  if(type==='error') msg=_limpiarError(msg);
   const el=document.getElementById('statusMsg');
   el.textContent=msg;
   el.style.color=type==='error'?'var(--red)':type==='warn'?'var(--yellow)':'var(--text3)';
+  if(type==='error'){
+    document.getElementById('errorModalMsg').textContent=msg;
+    document.getElementById('errorModal').classList.add('show');
+  }
 }
 
 // ─── GRAPH REINDEX ALL ────────────────────────────────────────────────────────
 async function reindexAllEntities(btn){
-  if(!confirm('⚙ Reindexar el grafo de conocimiento.\n\nEsto borrará todos los datos actuales del grafo y re-extraerá entidades de TODAS las notas usando IA.\n\nPuede tardar varios minutos según el número de notas. ¿Continuar?')) return;
+  if(!confirm('⚙ Reindexar el grafo de conocimiento.\n\nEsto rehará el grafo re-extrayendo entidades de TODAS las notas usando IA. Si alguna nota falla, se cancela y el grafo se restaura tal como estaba.\n\nPuede tardar varios minutos según el número de notas. ¿Continuar?')) return;
   const orig=btn.textContent;
   btn.textContent='⏳ Procesando...';
   btn.disabled=true;
@@ -4589,7 +4957,10 @@ async function reindexAllEntities(btn){
     S.graphData=null;
     await renderGraph();
     hideGlobalProgress(`Grafo reindexado: ${res.notes_processed} notas · ${res.entities_extracted} entidades extraídas${res.errors?` · ${res.errors} errores`:''}`, res.errors?'warn':'ok');
-  }catch(e){hideGlobalProgress('Error reindexando: '+e.message,'error');}
+  }catch(e){
+    let msg=e.message;try{msg=JSON.parse(e.message).detail||msg;}catch(_){}
+    hideGlobalProgress('Error reindexando: '+msg,'error');
+  }
   finally{btn.textContent=orig;btn.disabled=false;}
 }
 
@@ -5547,6 +5918,55 @@ async function deleteForensicNote(id, ev){
 function esc(s){
   if(s===null||s===undefined) return '';
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+// Markdown del resumen del Escritor (##, -, **negrita**, `codigo`, tablas |col|col|)
+// a HTML estructurado, en vez de enseñarlo todo en un único párrafo con los
+// símbolos en crudo. Todo el texto pasa por esc() antes de aplicar el markup,
+// así que no es posible inyectar HTML desde el resumen generado por el modelo.
+function mdToHtml(md){
+  if(!md) return '';
+  const lineas=String(md).split(/\r?\n/);
+  let html='',listaAbierta=false,i=0;
+  const cerrarLista=()=>{if(listaAbierta){html+='</ul>';listaAbierta=false;}};
+  const enLinea=s=>esc(s)
+    .replace(/`([^`]+)`/g,'<code class="md-code">$1</code>')
+    .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');
+  const esFilaTabla=l=>l.startsWith('|')&&l.endsWith('|')&&l.length>1;
+  const esSeparadorTabla=l=>/^\|?[\s:\-|]+\|?$/.test(l)&&l.includes('-');
+
+  while(i<lineas.length){
+    const linea=lineas[i].trim();
+    if(!linea){cerrarLista();i++;continue;}
+    if(esFilaTabla(linea)){
+      const bloque=[];
+      while(i<lineas.length&&esFilaTabla(lineas[i].trim())){bloque.push(lineas[i].trim());i++;}
+      cerrarLista();
+      const filas=bloque.filter(l=>!esSeparadorTabla(l))
+        .map(l=>l.replace(/^\||\|$/g,'').split('|').map(c=>c.trim()));
+      if(filas.length){
+        html+='<table class="md-table"><tr>'+filas[0].map(c=>`<th>${enLinea(c)}</th>`).join('')+'</tr>';
+        for(let r=1;r<filas.length;r++) html+='<tr>'+filas[r].map(c=>`<td>${enLinea(c)}</td>`).join('')+'</tr>';
+        html+='</table>';
+      }
+      continue;
+    }
+    if(linea.startsWith('#')){
+      cerrarLista();
+      html+=`<div class="md-h2">${enLinea(linea.replace(/^#+\s*/,''))}</div>`;
+      i++;continue;
+    }
+    if(linea.startsWith('- ')||linea.startsWith('* ')){
+      if(!listaAbierta){html+='<ul class="md-ul">';listaAbierta=true;}
+      html+=`<li>${enLinea(linea.slice(2).trim())}</li>`;
+      i++;continue;
+    }
+    cerrarLista();
+    html+=`<p class="md-p">${enLinea(linea)}</p>`;
+    i++;
+  }
+  cerrarLista();
+  return html;
 }
 
 // JSON string safe to embed inside a single-quoted HTML attribute (onclick='...').

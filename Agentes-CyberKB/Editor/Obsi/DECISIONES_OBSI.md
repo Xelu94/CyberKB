@@ -1,9 +1,10 @@
 # Obsi — decisiones de diseño (consolidado)
 
 Documento único con todo lo decidido/investigado sobre el agente **Obsi** hasta
-ahora, recogido de `investigacion-conexion.md`, `PLAN_COMANDOS_Y_FRONTEND_BACKEND.md`
-y las conversaciones con el usuario. Sigue siendo **solo documentación — no
-construir código todavía**, quedan puntos sin cerrar (ver el final).
+ahora, recogido de documentos de trabajo ya retirados (ver `Arreglado.md` y
+`MEJORAS_A_FUTURO.md`) y las conversaciones con el usuario. **Todo lo decidido aquí ya está construido y
+en uso** (`obsi.py` + `vault_lib.py`, enganchados a la app el 2026-09-28); no queda
+ningún punto de diseño abierto (ver §8).
 
 Última actualización: 2026-09-28.
 
@@ -266,7 +267,5 @@ idempotente: dos pasadas seguidas no duplican nada), y `Editor/Obsi/obsi.py` en 
 
 ## Ver también
 
-- `investigacion-conexion.md` — investigación original + sección "Rediseño 2026-09-28"
-- `../PLAN_COMANDOS_Y_FRONTEND_BACKEND.md` — plan de integración del pipeline completo
 - Memoria del proyecto: `project_investigacion_obsidian_ia`,
   `project_seguimiento_github_cyberkb` (commit de jcuarterosaez con el vault/script)

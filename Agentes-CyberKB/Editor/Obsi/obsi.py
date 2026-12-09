@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -65,6 +66,9 @@ class IdsSync(BaseModel):
     el vault ya identifica a esos dos tipos (una nota por identificador unico, no
     por fila — ver vault_lib.py).
     """
+
+    # Un nombre de campo mal escrito se ignoraria y la llamada "sincronizaria" nada.
+    model_config = {"extra": "forbid"}
 
     nota_id: int | None = None
     herramientas_ids: list[int] = []
@@ -265,3 +269,252 @@ async def sync(datos: IdsSync):
     ids ya confirmados en SQLite que hay que reflejar en el vault de Obsidian.
     """
     return _procesar(datos)
+
+
+# Carpeta del vault -> tipo de nodo que ya entiende la pestana GRAFO de la app.
+_TIPO_CARPETA = {
+    "Notas": "concept",
+    "Herramientas": "tool",
+    "CVEs": "vuln",
+    "Tecnicas-MITRE": "mitre",
+    "Comandos": "protocol",
+}
+_WIKILINK = re.compile(r"\[\[([^\]|#]+)")
+
+
+@router.get("/graph")
+def grafo_vault():
+    """Grafo del vault leido de los .md (nodos = archivos, aristas = [[wikilinks]]).
+    Misma forma que /api/graph para que la pestana GRAFO lo dibuje igual."""
+    archivos = {}
+    for carpeta, tipo in _TIPO_CARPETA.items():
+        for ruta in sorted((VAULT_DIR / carpeta).glob("*.md")):
+            archivos[ruta.stem] = (carpeta, tipo, ruta)
+    ids = {nombre: i for i, nombre in enumerate(archivos, 1)}
+
+    pares = {}
+    for nombre, (_, _, ruta) in archivos.items():
+        try:
+            texto = ruta.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for destino in {d.strip() for d in _WIKILINK.findall(texto)}:
+            if destino in ids and destino != nombre:
+                clave = tuple(sorted((ids[nombre], ids[destino])))
+                pares[clave] = pares.get(clave, 0) + 1
+
+    grado = {}
+    for a, b in pares:
+        grado[a] = grado.get(a, 0) + 1
+        grado[b] = grado.get(b, 0) + 1
+
+    nodos = [
+        {
+            "id": ids[nombre],
+            "name": nombre.replace("-", " ") if carpeta != "Notas" else nombre,
+            "type": tipo,
+            "description": f"{carpeta}/{nombre}.md",
+            "frequency": max(grado.get(ids[nombre], 0), 1),
+            "notes": [],
+        }
+        for nombre, (carpeta, tipo, _) in archivos.items()
+    ]
+    return {
+        "nodes": nodos,
+        "edges": [{"a": a, "b": b, "weight": w} for (a, b), w in pares.items()],
+    }
+
+
+# ------------------------------------- propagacion de cambios de la BBDD al vault
+#
+# Cualquier borrado o modificacion de una fila (nota, herramienta, comando, CVE,
+# tecnica MITRE) hecha por la app se refleja en el vault tras el commit. Se engancha
+# a los eventos de SQLAlchemy en vez de a cada endpoint, asi tambien cubre los
+# borrados en cascada (borrar una nota arrastra sus comandos, CVE y tecnicas).
+#
+# Las filas nuevas NO se tocan aqui: las crea la cadena de agentes y Obsi las
+# sincroniza por ids (ver /sync). Un fallo de esta propagacion nunca rompe el
+# commit de la app: el dato ya esta guardado, el vault se puede reconciliar luego.
+
+from sqlalchemy import event
+
+_PEND = "obsi_pend"
+_registrado = False
+
+
+def _clave(obj):
+    """(tipo del vault, id de frontmatter, referencia para releer la fila) o None."""
+    if isinstance(obj, Note):
+        return ("nota", f"nota-{obj.id}", obj.id)
+    if isinstance(obj, Tool):
+        return ("herramienta", f"herramienta-{obj.id}", obj.id)
+    if isinstance(obj, Command):
+        return ("comando", f"comando-{obj.id}", obj.id)
+    if isinstance(obj, CVE):
+        return ("cve", f"cve-{obj.cve_id}", obj.cve_id)
+    if isinstance(obj, MitreTechnique):
+        return ("tecnica-mitre", f"tecnica-mitre-{obj.technique_id}", obj.technique_id)
+    return None
+
+
+def _pend(session) -> dict:
+    return session.info.setdefault(_PEND, {"cambiadas": {}, "borradas": {}, "masivo": False})
+
+
+def _tras_flush(session, _contexto) -> None:
+    for obj in list(session.deleted):
+        c = _clave(obj)
+        if c:
+            _pend(session)["borradas"][(c[0], c[1])] = c[2]
+    for obj in list(session.dirty):
+        c = _clave(obj)
+        if c and session.is_modified(obj, include_collections=True):
+            _pend(session)["cambiadas"][(c[0], c[1])] = c[2]
+
+
+def _tras_borrado_masivo(contexto) -> None:
+    # query.delete() no pasa por los eventos por fila (p. ej. DELETE /api/notes/all).
+    _pend(contexto.session)["masivo"] = True
+
+
+def _tras_commit(session) -> None:
+    pend = session.info.pop(_PEND, None)
+    if not pend or not (pend["cambiadas"] or pend["borradas"] or pend["masivo"]):
+        return
+    try:
+        _aplicar(pend)
+    except Exception as exc:  # el vault es secundario: nunca rompe el commit
+        print(f"[obsi] no se pudo propagar el cambio al vault: {exc!r}")
+
+
+def _tras_rollback(session) -> None:
+    session.info.pop(_PEND, None)
+
+
+def _existe(db: Session, tipo: str, entity_id: str) -> bool:
+    if tipo == "cve":
+        ref = entity_id.removeprefix("cve-")
+        return db.execute(select(CVE.id).where(CVE.cve_id == ref)).first() is not None
+    if tipo == "tecnica-mitre":
+        ref = entity_id.removeprefix("tecnica-mitre-")
+        return db.execute(
+            select(MitreTechnique.id).where(MitreTechnique.technique_id == ref)
+        ).first() is not None
+    modelo = {"nota": Note, "herramienta": Tool, "comando": Command}[tipo]
+    try:
+        return db.get(modelo, int(entity_id.rsplit("-", 1)[1])) is not None
+    except (ValueError, IndexError):
+        return True  # id que no entendemos: no se borra nada por si acaso
+
+
+def _quitar_backlinks(nombres: set[str]) -> None:
+    """Quita de los .md que sobreviven las lineas que son solo `[[nombre]]`
+    apuntando a un archivo ya borrado (la relacion se escribe una por linea)."""
+    if not nombres:
+        return
+    objetivos = {f"[[{n}]]" for n in nombres}
+    for ruta in VAULT_DIR.rglob("*.md"):
+        try:
+            texto = ruta.read_bytes().decode("utf-8")
+        except OSError:
+            continue
+        lineas = texto.splitlines(keepends=True)
+        nuevas = [l for l in lineas if l.strip() not in objetivos]
+        if len(nuevas) != len(lineas):
+            ruta.write_bytes("".join(nuevas).encode("utf-8"))
+
+
+def _borrar_del_vault(tipo: str, entity_id: str, borrados: set[str]) -> None:
+    archivo = vl.find_by_id(VAULT_DIR, tipo, entity_id)
+    if archivo is not None:
+        archivo.unlink(missing_ok=True)
+        borrados.add(archivo.stem)
+
+
+def _reconciliar_huerfanas(db: Session, borrados: set[str]) -> None:
+    """Tras un borrado masivo: quita del vault todo archivo cuya fila ya no existe."""
+    for tipo, carpeta in vl.SUBFOLDERS.items():
+        for ruta in list((VAULT_DIR / carpeta).glob("*.md")):
+            entity_id = None
+            try:
+                with ruta.open("r", encoding="utf-8") as f:
+                    for i, linea in enumerate(f):
+                        if i > 6:
+                            break
+                        m = vl._ID_LINE.match(linea)
+                        if m:
+                            entity_id = m.group(1)
+                            break
+            except OSError:
+                continue
+            if entity_id and not _existe(db, tipo, entity_id):
+                ruta.unlink(missing_ok=True)
+                borrados.add(ruta.stem)
+
+
+def _aplicar(pend: dict) -> None:
+    db = SessionLocal()
+    resultado: dict = {"notas_creadas": [], "notas_actualizadas": [], "notas_borradas": []}
+    borrados: set[str] = set()
+    try:
+        cambiadas = dict(pend["cambiadas"])
+        for (tipo, eid), ref in pend["borradas"].items():
+            if _existe(db, tipo, eid):
+                # Otra fila sigue ahi (p. ej. la misma tecnica MITRE en otra nota):
+                # el archivo se queda y se reescribe sin la fila borrada.
+                cambiadas[(tipo, eid)] = ref
+            else:
+                _borrar_del_vault(tipo, eid, borrados)
+
+        ids = IdsSync()
+        for (tipo, _eid), ref in cambiadas.items():
+            if tipo == "nota":
+                nota = db.get(Note, ref)
+                if nota is None:
+                    continue
+                ids.nota_id = ref
+                # Sus hijos enlazan a la nota por titulo: si cambia, hay que reescribirlos.
+                ids.herramientas_ids += [t.id for t in nota.tools]
+                ids.comandos_ids += [c.id for c in nota.commands]
+                ids.cves_ids += [c.cve_id for c in nota.cves]
+                ids.mitre_ids += [m.technique_id for m in nota.mitre_techniques]
+            elif tipo == "herramienta":
+                ids.herramientas_ids.append(ref)
+                tool = db.get(Tool, ref)
+                if tool is not None:
+                    # Las notas enlazan a la herramienta por nombre.
+                    for n in tool.tools:
+                        _sync_nota(db, n.id, resultado)
+            elif tipo == "comando":
+                ids.comandos_ids.append(ref)
+            elif tipo == "cve":
+                ids.cves_ids.append(ref)
+            elif tipo == "tecnica-mitre":
+                ids.mitre_ids.append(ref)
+
+        _sync_herramientas(db, sorted(set(ids.herramientas_ids)), resultado)
+        _sync_comandos(db, sorted(set(ids.comandos_ids)), resultado)
+        _sync_cves(db, sorted(set(ids.cves_ids)), resultado)
+        _sync_mitre(db, sorted(set(ids.mitre_ids)), resultado)
+        if ids.nota_id is not None:
+            _sync_nota(db, ids.nota_id, resultado)
+
+        if pend["masivo"]:
+            _reconciliar_huerfanas(db, borrados)
+        for ruta in resultado["notas_borradas"]:  # archivos con titulo anterior
+            borrados.add(Path(ruta).stem)
+        _quitar_backlinks(borrados)
+    finally:
+        db.close()
+
+
+def registrar_propagacion_a_vault() -> None:
+    """Engancha la propagacion BBDD -> vault. Idempotente; llamar una vez al arrancar."""
+    global _registrado
+    if _registrado:
+        return
+    event.listen(Session, "after_flush", _tras_flush)
+    event.listen(Session, "after_bulk_delete", _tras_borrado_masivo)
+    event.listen(Session, "after_commit", _tras_commit)
+    event.listen(Session, "after_rollback", _tras_rollback)
+    _registrado = True

@@ -24,22 +24,35 @@ Vimeo, y el fichero de vídeo servido directamente.
 1. **Leer la URL** que llega desde la app.
 2. **Comprobar que es un vídeo**: esquema `http(s)`, host público y metadatos legibles con
    duración real. Lo que no lo sea se rechaza aquí (ver Reglas).
-3. **Descartar por metadatos**: título, canal, etiquetas y descripción pasan por el
-   clasificador antes de gastar una transcripción. Solo corta ante un «no» rotundo; en
+3. **Descartar por metadatos**: título, canal, etiquetas y descripción, más la categoría,
+   la duración y los capítulos cuando el vídeo los trae, pasan por el clasificador antes
+   de gastar una transcripción. Solo corta ante un «no» rotundo; en
    caso de duda el vídeo continúa.
-4. **Sacar el texto**, por uno de dos caminos:
+4. **Sacar el texto**, por el primero de tres caminos que funcione:
    - **Subtítulos oficiales** en español o inglés, si el vídeo los publica. Se descarga
      el WebVTT y se limpia de marcas de tiempo, etiquetas y líneas repetidas.
-   - **Transcripción del audio** en caso contrario: se descarga la mejor pista de audio,
-     se normaliza a mono 16 kHz y se envía a `gpt-transcribe`.
-5. **Clasificar el texto real**: este es el juicio definitivo sobre si hay materia de
-   ciberseguridad. Los criterios viven en [prompt.md](prompt.md), que el agente carga en
-   cada petición; editarlo cambia el comportamiento sin tocar código.
+   - **Subtítulos automáticos** de YouTube, si no hay oficiales
+     (`automaticos_como_respaldo`). Solo la pista del idioma original, la que YouTube
+     marca `-orig`: las otras ~150 pistas automáticas son traducciones automáticas.
+   - **Transcripción del audio** en último caso: se descarga la mejor pista de audio,
+     se normaliza a mono 16 kHz y se envía a `gpt-transcribe`. Necesita
+     `OPENAI_API_KEY`.
+5. **Clasificar el texto real**, entero hasta `caracteres_clasificacion` (200.000, unas
+   cuatro horas de charla). Si viene de subtítulos automáticos, lleva delante
+   `FUENTE: subtítulos automáticos de YouTube`, para que la falta de puntuación no se
+   tome por una transcripción rota. Como con los metadatos, solo descarta un «no» con
+   certeza de `certeza_minima_para_descartar` o más. Un «no» dudoso sigue al Escritor,
+   que vuelve a juzgar el texto; si el Escritor también lo rechaza, el usuario ve el
+   mensaje de «no es ciberseguridad». Los criterios viven en [prompt.md](prompt.md), que
+   el agente carga en cada petición; editarlo cambia el comportamiento sin tocar código.
 6. **Guardar** `{id}.json` en la carpeta de salida.
 7. **Entregar** el texto al Escritor por `POST /api/escritor/resumen-agente`.
 
 Los subtítulos oficiales van primero porque los revisa una persona: no alucinan, no
-confunden acrónimos y no cuestan nada. La transcripción es el plan B.
+confunden acrónimos y no cuestan nada. Los automáticos van antes que la transcripción
+porque también son gratis y, en la prueba del 2026-10-31 con dos vídeos sin subtítulos
+oficiales, bastaron para resumir bien. Su punto débil son los nombres propios poco
+conocidos (ver Limitaciones).
 
 ## Salidas
 
@@ -70,8 +83,12 @@ Escritor no llegó a responder):
 }
 ```
 
-Al Escritor solo viajan los tres campos que su endpoint acepta —`texto`, `titulo` y
-`origen_id`—; el resto queda en disco como trazabilidad.
+`fuente_texto` vale `subtitulos`, `subtitulos_automaticos` o `transcripcion`.
+
+Al Escritor viajan `texto`, `titulo`, `origen_id` y `fuente`. Con subtítulos
+automáticos se añade `descripcion`, la descripción del vídeo (hasta 2.000 caracteres),
+para que el Escritor escriba bien los nombres propios. El resto queda en disco como
+trazabilidad.
 
 ## Reglas
 
@@ -86,9 +103,10 @@ Al Escritor solo viajan los tres campos que su endpoint acepta —`texto`, `titu
    contiene materia de ciberseguridad.
 3. **Los subtítulos oficiales mandan.** Si el vídeo publica subtítulos propios en un
    idioma soportado y el material es de ciberseguridad, se usan como texto y no se
-   transcribe nada. Los generados automáticamente **no** cuentan como oficiales y están
-   desactivados en `config.json`; son transcripciones de máquina sin revisar, y para eso
-   ya está el motor de voz.
+   transcribe nada. Los generados automáticamente **no** cuentan como oficiales
+   (`usar_automaticos: false`): solo se usan como respaldo cuando no hay oficiales
+   (`automaticos_como_respaldo: true`), y el resultado queda marcado como
+   `subtitulos_automaticos`.
 
 Cualquier otro fallo durante el proceso responde `500` con
 `Ha pasado algo, vuelve a intentarlo.`, la misma convención que usa el Escritor.
@@ -180,6 +198,22 @@ winget install Gyan.FFmpeg
   instrucciones, y lo mismo debe hacer cualquier agente que consuma su salida.
 - **Coste por vídeo.** La rama de subtítulos es gratis; la de transcripción se paga por
   minuto de audio. El descarte por metadatos existe justamente para no pagarla en balde.
+- **El clasificador puede rechazar contenido de ciberseguridad.** Desde el 2026-10-30
+  clasifica con `claude-haiku-5-5`, que tiene un filtro de seguridad propio (Haiku 4.5 no
+  lo tenía) y no admite modelo de respaldo en el servidor. Si rechaza, el Cinéfilo repite
+  la clasificación una vez con `modelo_si_rechaza` (`claude-haiku-4-5`, sin ese filtro);
+  solo si también falla devuelve el error genérico. Con `null` se desactiva el reintento.
+  Con los dos vídeos reales probados (SQLi y bug bounty) no hubo ningún rechazo.
+- **Los subtítulos automáticos fallan con nombres propios raros.** En la prueba, la
+  plataforma «Secur0» salió en los subtítulos como «Securou»: el reconocimiento de voz
+  oye el cero como «ou». Con la descripción del vídeo, el Escritor deja de inventar
+  grafías, pero no siempre recupera la correcta. El Editor debería avisar al usuario
+  (diseñado en el mockup, artboard 4c; sin programar).
+- **La certeza por metadatos depende de los capítulos.** El prompt limita la certeza a
+  0.8 cuando los metadatos son escuetos y la deja llegar a 0.95 cuando todos apuntan al
+  mismo tema. Con capítulos, los vídeos ajenos se descartan con 0.90–0.95, por encima del
+  umbral de 0.8 (`certeza_minima_para_descartar`). Sin capítulos, un título claro también
+  se descarta, pero un título vago queda cerca de 0.8 y puede acabar transcribiéndose.
 
 ---
 

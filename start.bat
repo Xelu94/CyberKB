@@ -16,10 +16,7 @@ if not exist ".env" (
     echo.
 )
 
-REM Abrir navegador tras 2 segundos
-start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:8000"
-
-REM Lanzar servidor
+REM Lanzar servidor (main.py abre el navegador en el puerto configurado en PORT)
 python main.py
 
 echo.

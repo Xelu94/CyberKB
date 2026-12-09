@@ -2,7 +2,7 @@ import os
 import sys
 from pathlib import Path
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
 
@@ -40,3 +40,8 @@ def init_db():
     from models import Note, Command, Tool, CVE, OsintResult  # noqa: F401
     (RUNTIME_DIR / "data").mkdir(exist_ok=True)
     Base.metadata.create_all(bind=engine)
+    # create_all no añade índices a tablas que ya existían: los que falten se crean aquí
+    # (ver «Índices» en models.py).
+    for tabla in Base.metadata.sorted_tables:
+        for indice in tabla.indexes:
+            indice.create(bind=engine, checkfirst=True)

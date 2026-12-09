@@ -19,7 +19,34 @@ from models import Note, Command, Tool, CVE
 _AGENTES_DIR = Path(__file__).resolve().parent / "Agentes-CyberKB" / "Editor"
 for _carpeta in ("Cinefilo", "Escritor", "Agrupador", "Agente-BBDD", "Obsi"):
     sys.path.insert(0, str(_AGENTES_DIR / _carpeta))
-os.environ.setdefault("AGRUPADOR_URL", "http://localhost:8000/api/agrupador/agrupar")
+
+# Los agentes se pasan el trabajo por HTTP a este mismo servidor y leen su URL al
+# importarse. Se recalculan con el PORT real para que la cadena no llame a un 8000
+# fijo; solo se respeta un valor del .env si apunta a otra maquina. claude_service
+# se importa antes porque al cargarse recarga el .env con override=True y
+# devolveria estas variables a lo que diga el .env.
+import claude_service  # noqa: F401
+from urllib.parse import urlparse
+_BASE_AGENTES = f"http://127.0.0.1:{os.getenv('PORT', '8000')}"
+for _var, _ruta in (
+    ("ESCRITOR_URL", "/api/escritor/resumen-agente"),
+    ("AGRUPADOR_URL", "/api/agrupador/agrupar"),
+    ("BBDD_URL", "/api/bbdd/ingesta"),
+    ("OBSI_URL", "/api/obsi/sync"),
+):
+    if urlparse(os.getenv(_var, "")).hostname in (None, "localhost", "127.0.0.1"):
+        os.environ[_var] = _BASE_AGENTES + _ruta
+
+# En el .exe la carpeta de cada agente es temporal (se borra al cerrar), así que
+# sus salidas van junto al ejecutable. Sin empaquetar siguen en su carpeta.
+if getattr(sys, "frozen", False):
+    from database import RUNTIME_DIR as _RUNTIME
+    for _var, _sub in (
+        ("CINEFILO_OUTPUT_DIR", "videos"),
+        ("ESCRITOR_OUTPUT_DIR", "resumenes"),
+        ("AGRUPADOR_OUTPUT_DIR", "agrupaciones"),
+    ):
+        os.environ.setdefault(_var, str(_RUNTIME / "salidas" / _sub))
 
 from cinefilo import router as cinefilo_router
 from escritor import router as escritor_router
@@ -380,10 +407,12 @@ def _seed_base_tools(_=None):
 
     Se siembra una única vez (marcador en disco) A PROPÓSITO: así, si el usuario
     borra una base, no reaparece al reiniciar; si la quiere de vuelta, la
-    re-añade a mano como cualquier otra. (En capas RUNTIME_DIR está desactivado,
-    así que el marcador vive junto al bundle — BUNDLE_DIR.)
+    re-añade a mano como cualquier otra. El marcador va en RUNTIME_DIR (junto a
+    data/ y .env): en el .exe de un solo archivo BUNDLE_DIR es una carpeta
+    temporal que se borra en cada arranque y las bases borradas reaparecían.
     """
-    marker = BUNDLE_DIR / ".tools_base_seeded"
+    from database import RUNTIME_DIR
+    marker = RUNTIME_DIR / ".tools_base_seeded"
     if marker.exists():
         return
     from database import SessionLocal
@@ -422,19 +451,64 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="CyberKB v3", version="3.0.0", lifespan=lifespan)
+# El frontend lo sirve esta misma app (rutas relativas), así que no necesita CORS.
+# Con "*" cualquier web abierta en el navegador podía leer o borrar la base.
+_PUERTO = os.getenv("PORT", "8000")
+# Hosts por los que se puede llegar a la app. Si se abre a la red (HOST=0.0.0.0),
+# ALLOWED_HOSTS añade la IP o el nombre con el que entran los compañeros.
+_HOSTS = ["localhost", "127.0.0.1"] + [
+    h.strip() for h in os.getenv("ALLOWED_HOSTS", "").split(",") if h.strip()
+]
+_ORIGENES = [f"http://{h}:{_PUERTO}" for h in _HOSTS]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_ORIGENES,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# DNS rebinding: un dominio ajeno que resuelva a 127.0.0.1 sería "mismo origen" y
+# podría leer y borrar la base. Solo se aceptan los Host de la propia app.
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_HOSTS)
+
+# CORS solo impide LEER respuestas de otro origen, no ENVIAR peticiones "simples"
+# (POST con parámetros en la URL, multipart): una web abierta en el navegador podía
+# lanzar subidas, consultas OSINT o análisis forenses contra esta app. Las escrituras
+# solo se aceptan sin Origin (curl, las llamadas entre agentes) o desde la propia app.
+_METODOS_LECTURA = {"GET", "HEAD", "OPTIONS"}
+
+
+@app.middleware("http")
+async def _bloquear_origen_ajeno(request, call_next):
+    if request.method not in _METODOS_LECTURA:
+        origen = request.headers.get("origin")
+        sitio = request.headers.get("sec-fetch-site")
+        if (origen and origen not in _ORIGENES) or (not origen and sitio == "cross-site"):
+            return JSONResponse({"detail": "Petición rechazada: origen no permitido."}, status_code=403)
+    return await call_next(request)
+
+
+# Botón «Cancelar»: un agente que llega a su punto de corte con la vuelta cancelada
+# lanza progreso.Cancelado. Los agentes se llaman entre sí por HTTP, así que ese
+# corte tiene que viajar como respuesta (409 + cancelado) y no como un 500: el que
+# llamó lo ve, deja de seguir y el endpoint que empezó la vuelta deshace lo hecho.
+import progreso as _progreso
+
+
+@app.exception_handler(_progreso.Cancelado)
+async def _vuelta_cancelada(request, exc):
+    return JSONResponse({"detail": _progreso.MSG_CANCELADO, "cancelado": True}, status_code=409)
 
 
 # ─── Serve Frontend ────────────────────────────────────────────────────────────
 
 @app.get("/", response_class=FileResponse)
 def root():
-    return FileResponse(str(BUNDLE_DIR / "index.html"))
+    # no-cache: el navegador revalida en cada carga (ETag/Last-Modified) en vez de
+    # reutilizar una copia vieja de index.html tras cambiar el frontend.
+    return FileResponse(str(BUNDLE_DIR / "index.html"), headers={"Cache-Control": "no-cache"})
 
 
 # ─── Stats ─────────────────────────────────────────────────────────────────────
@@ -512,6 +586,10 @@ app.include_router(agrupador_router)
 app.include_router(bbdd_router)
 app.include_router(obsi_router)
 
+# Todo borrado/cambio de la BBDD se refleja tambien en el vault de Obsidian.
+from obsi import registrar_propagacion_a_vault
+registrar_propagacion_a_vault()
+
 if __name__ == "__main__":
     import multiprocessing
     multiprocessing.freeze_support()   # required for PyInstaller + any subprocess use
@@ -529,9 +607,11 @@ if __name__ == "__main__":
 
     threading.Thread(target=open_browser, daemon=True).start()
 
+    # Solo este equipo por defecto: la API no tiene autenticación. HOST=0.0.0.0 en
+    # .env la abre a la red local (p. ej. para que un compañero use tu instancia).
     uvicorn.run(
         app,
-        host="0.0.0.0",
+        host=os.getenv("HOST", "127.0.0.1"),
         port=port,
         reload=False,
         log_level="info",

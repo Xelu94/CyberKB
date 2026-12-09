@@ -1,7 +1,8 @@
 {
   "clasificador": {
-    "modelo": "claude-haiku-4-5",
+    "modelo": "claude-haiku-5-5",
     "modelo_respaldo": null,
+    "modelo_si_rechaza": "claude-haiku-4-5",
     "max_tokens": 2000,
     "effort": "low",
     "certeza_minima_para_descartar": 0.8
@@ -10,6 +11,7 @@
   "subtitulos": {
     "usar_oficiales": true,
     "usar_automaticos": false,
+    "automaticos_como_respaldo": true,
     "idiomas": ["es", "en"],
     "formato": "vtt"
   },
@@ -25,6 +27,7 @@
     "duracion_maxima_segundos": 14400,
     "troceo_segundos": 1200,
     "caracteres_minimos": 200,
+    "caracteres_clasificacion": 200000,
     "timeout_descarga_segundos": 600,
     "timeout_transcripcion_segundos": 300,
     "timeout_ffmpeg_segundos": 600
@@ -45,9 +48,9 @@
   },
 
   "errores": {
-    "url_invalida": "Comprueba la URL, no parece ser de video.",
-    "no_ciberseguridad": "Me da a mi que esto no es ciberseguridad. Vuelve a probar con otra cosa.",
-    "sin_subtitulos": "Asegurese de que el video tenga subtitulos oficiales si no tiene API de OpenIA. Error de beta.",
+    "url_invalida": "Comprueba la URL, no parece ser de vídeo.",
+    "no_ciberseguridad": "Me da a mí que esto no es ciberseguridad. Vuelve a probar con otra cosa.",
+    "sin_subtitulos": "Asegúrate de que el vídeo tenga subtítulos oficiales si no tienes API de OpenAI.",
     "generico": "Ha pasado algo, vuelve a intentarlo."
   }
 }

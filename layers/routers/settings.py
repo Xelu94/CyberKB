@@ -42,9 +42,14 @@ load_dotenv(dotenv_path=RUNTIME_DIR / ".env", encoding="utf-8", override=True)
 @router.post("/api/settings")
 def save_settings(data: SettingsIn):
     # Only allow whitelisted keys
-    filtered = {k: v for k, v in data.keys.items() if k in SETTINGS_KEYS}
+    filtered = {k: (v or "").strip() for k, v in data.keys.items() if k in SETTINGS_KEYS}
     if not filtered:
         raise HTTPException(400, "No valid keys provided")
+    # Cada clave se escribe como una linea CLAVE=valor en .env: un salto de linea
+    # dentro del valor colaria variables arbitrarias (p. ej. otra AGRUPADOR_URL).
+    invalidas = [k for k, v in filtered.items() if any(c in v for c in "\r\n\x00")]
+    if invalidas:
+        raise HTTPException(400, "Valor no válido (contiene saltos de línea): " + ", ".join(invalidas))
 
     _write_env_file(filtered)
 
